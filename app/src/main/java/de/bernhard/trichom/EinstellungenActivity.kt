@@ -88,6 +88,25 @@ class EinstellungenActivity : AppCompatActivity() {
                 "dann in der Ergebnisansicht 📏 tippen und zwei Striche mit bekanntem Abstand antippen."
             textSize = 13f; setTextColor(text2)
         })
+        if (mmB > 0) {
+            val ref = Massstab.kopfRef(this)
+            inhalt.addView(TextView(this).apply {
+                this.text = "Zoomerkennung: " + (if (ref > 0f)
+                    "Referenz-Kopfgröße gesetzt (%.0f µm). Weicht die Kopfgröße um mehr als 25 %% ab, warnt die App.".format(ref * mmB * 1000f)
+                    else "Die nächste gespeicherte Messung (mind. ${Massstab.MIN_KOEPFE} Köpfe) wird zur Referenz.")
+                textSize = 13f; setTextColor(text2); setPadding(0, pad / 2, 0, 0)
+            })
+            inhalt.addView(SwitchCompat(this).apply {
+                this.text = "Maßstab bei erkanntem Zoom automatisch anpassen (Schätzung über die Kopfgröße)"
+                isChecked = Massstab.nachfuehren(this@EinstellungenActivity); setTextColor(text)
+                setPadding(0, pad / 2, 0, 0)
+                setOnCheckedChangeListener { _, an -> Massstab.setzeNachfuehren(this@EinstellungenActivity, an) }
+            })
+            if (ref > 0f) inhalt.addView(Button(this).apply {
+                this.text = "Referenz-Kopfgröße neu festlegen"
+                setOnClickListener { Massstab.loescheKopfRef(this@EinstellungenActivity); aufbauen() }
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
         if (mmB > 0) inhalt.addView(Button(this).apply {
             this.text = "Maßstab löschen"
             setOnClickListener { Massstab.loesche(this@EinstellungenActivity); aufbauen() }

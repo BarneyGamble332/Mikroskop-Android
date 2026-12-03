@@ -140,13 +140,15 @@ class ErgebnisActivity : AppCompatActivity() {
     }
 
     private fun beschreibe(e: Ergebnis) = buildString {
-        val mmB = Massstab.mmBreite(this@ErgebnisActivity)
+        val w = Massstab.wirksam(this@ErgebnisActivity, e)
+        val mmB = w.mmBreite
         append("${e.n} Köpfe im scharfen Bereich (%.0f %% des Bildes)\n".format(e.scharfAnteil * 100))
         val dichte = Massstab.dichte(e, mmB)
         if (dichte != null) {
-            append("%.0f Köpfe/mm² · Fläche %.2f mm²".format(dichte, Massstab.flaeche(e, mmB)))
-            Massstab.kopfUm(e, mmB)?.let { append(" · Kopf Ø ≈ %.0f µm".format(it)) }
+            append((if (w.geschaetzt) "≈ " else "") + "%.0f Köpfe/mm² · Fläche %.2f mm²".format(dichte, Massstab.flaeche(e, mmB)))
+            if (!w.geschaetzt) Massstab.kopfUm(e, mmB)?.let { append(" · Kopf Ø ≈ %.0f µm".format(it)) }
             append("\n")
+            Massstab.zoomWarnung(w)?.let { append(it + "\n") }
         } else append("📏 Für Köpfe/mm² einmal den Maßstab festlegen (Lineal/mm-Papier)\n")
         append("klar %.0f %%   ·   milchig %.0f %%   ·   bernstein %.0f %%".format(
             e.prozent(Klasse.KLAR), e.prozent(Klasse.MILCHIG), e.prozent(Klasse.BERNSTEIN)))
@@ -157,7 +159,10 @@ class ErgebnisActivity : AppCompatActivity() {
         val e = ergebnis ?: return
         val m = markiert ?: return
         val id = System.currentTimeMillis()
-        val mmB = Massstab.mmBreite(this)
+        val wirk = Massstab.wirksam(this, e)
+        val mmB = wirk.mmBreite
+        // erste Messung nach dem Kalibrieren legt die Referenz-Kopfgröße für die Zoomerkennung fest
+        if (mmB > 0f && Massstab.kopfRef(this) == 0f) Massstab.kopfAnteil(e)?.let { Massstab.setzeKopfRef(this, it) }
         val pflanze = Pflanzen.alle(this).getOrNull(pflanzeWahl.selectedItemPosition) ?: Pflanzen.aktiv(this)
         Pflanzen.waehle(this, pflanze)
         val name = Bildablage.dateiname("Messung", id)
@@ -172,7 +177,7 @@ class ErgebnisActivity : AppCompatActivity() {
             bernstein = e.anzahl(Klasse.BERNSTEIN), bild = markiertUri.toString(),
             notiz = notiz.text.toString().trim(), typ = "messung", original = originalUri?.toString() ?: "",
             dichte = Massstab.dichte(e, mmB) ?: -1f, flaecheMm2 = Massstab.flaeche(e, mmB) ?: -1f,
-            kopfUm = Massstab.kopfUm(e, mmB) ?: -1f,
+            kopfUm = if (wirk.geschaetzt) -1f else Massstab.kopfUm(e, mmB) ?: -1f,
         ))
         Toast.makeText(this, "Gespeichert in Bilder/${Bildablage.HAUPTORDNER}/${Bildablage.ordnerName(pflanze)}", Toast.LENGTH_LONG).show()
         finish()

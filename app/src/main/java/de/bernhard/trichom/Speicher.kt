@@ -201,10 +201,56 @@ object Massstab {
 
     fun setze(ctx: Context, mmBildbreite: Float) =
         ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putFloat("mmBildbreite", mmBildbreite)
-            .putLong("mmZeit", System.currentTimeMillis()).apply()
+            .putLong("mmZeit", System.currentTimeMillis()).remove("kopfRef").apply()
 
     fun loesche(ctx: Context) =
-        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().remove("mmBildbreite").remove("mmZeit").apply()
+        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().remove("mmBildbreite").remove("mmZeit").remove("kopfRef").apply()
+
+    // ---- Zoomerkennung über die Kopfgröße
+    /** Mindestzahl Köpfe, damit die Kopfgröße als Vergleich taugt */
+    const val MIN_KOEPFE = 15
+    /** ab dieser Abweichung gilt der Zoom als verändert */
+    const val TOLERANZ = 0.25f
+
+    /** Median-Kopfdurchmesser als Anteil der Bildbreite */
+    fun kopfAnteil(e: Ergebnis): Float? {
+        if (e.koepfe.size < MIN_KOEPFE || e.bildBreite == 0) return null
+        return e.koepfe.map { 2f * it.r }.sorted()[e.koepfe.size / 2] / e.bildBreite
+    }
+
+    fun kopfRef(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getFloat("kopfRef", 0f)
+    fun setzeKopfRef(ctx: Context, v: Float) =
+        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putFloat("kopfRef", v).apply()
+    fun loescheKopfRef(ctx: Context) =
+        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().remove("kopfRef").apply()
+
+    fun nachfuehren(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getBoolean("mmAuto", false)
+    fun setzeNachfuehren(ctx: Context, an: Boolean) =
+        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putBoolean("mmAuto", an).apply()
+
+    /** Wie viel größer die Köpfe erscheinen als bei der Referenz (1 = gleicher Zoom), oder null. */
+    fun zoomFaktor(ctx: Context, e: Ergebnis): Float? {
+        val ref = kopfRef(ctx); val k = kopfAnteil(e) ?: return null
+        return if (ref > 0f) k / ref else null
+    }
+
+    data class Wirksam(val mmBreite: Float, val geschaetzt: Boolean, val zoomFaktor: Float?)
+
+    /** Maßstab für dieses Bild – bei aktivem Nachführen um den erkannten Zoom korrigiert. */
+    fun wirksam(ctx: Context, e: Ergebnis): Wirksam {
+        val mmB = mmBreite(ctx)
+        val z = zoomFaktor(ctx, e)
+        if (mmB <= 0f) return Wirksam(0f, false, null)
+        return if (nachfuehren(ctx) && z != null && kotlin.math.abs(z - 1f) > 0.05f) Wirksam(mmB / z, true, z)
+               else Wirksam(mmB, false, z)
+    }
+
+    fun zoomWarnung(w: Wirksam): String? {
+        val z = w.zoomFaktor ?: return null
+        if (kotlin.math.abs(z - 1f) <= TOLERANZ) return null
+        val text = "⚠ Köpfe erscheinen %.1f× so groß wie bei der Referenz – Zoom oder Abstand verändert?".format(z)
+        return if (w.geschaetzt) "$text Maßstab wurde automatisch angepasst (Schätzung)." else "$text Köpfe/mm² stimmen dann nicht – neu kalibrieren oder Nachführen einschalten."
+    }
 
     fun zeit(ctx: Context): Long = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getLong("mmZeit", 0L)
 

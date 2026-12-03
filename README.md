@@ -27,6 +27,11 @@ wie bei den Blüten aufnehmen (MESSEN), in der Ergebnisansicht 📏 tippen, zwei
 antippen und den Abstand in mm eingeben. Danach zeigt die App Köpfe/mm² (bezogen auf die scharfe, ausgewertete
 Fläche) und den mittleren Kopfdurchmesser in µm. Bei geändertem Abstand neu kalibrieren.
 
+**Zoomerkennung**: Das Mikroskop meldet seine Zoomstufe nicht. Die App vergleicht deshalb die mittlere Kopfgröße
+mit einer Referenz (erste gespeicherte Messung nach dem Kalibrieren). Weicht sie um mehr als 25 % ab, warnt sie.
+Optional (⚙) passt sie den Maßstab automatisch an – das ist eine Schätzung, da Kopfgrößen auch je Sorte und Reife
+schwanken. Am genauesten: Fokus-/Zoomrad markieren und immer gleich einstellen.
+
 Kreisfarben: blau = klar · weiß = milchig · orange = bernstein.
 
 ## Wie die Erkennung arbeitet
