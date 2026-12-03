@@ -83,7 +83,7 @@
             android:layout_gravity="center"
             android:gravity="center"
             android:padding="24dp"
-            android:text="Mikroskop per USB-C anschließen und einschalten.\n\nOder unten „Bild laden“ wählen, um ein Foto auszuwerten."
+            android:text="Mikroskop per USB-C anschließen und einschalten.\n\nOder unten „Bild laden“ wählen, um ein Foto auszuwerten.\n\n(Tippen zeigt die Diagnose)"
             android:textColor="@color/text2"
             android:textSize="15sp" />
     </FrameLayout>

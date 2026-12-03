@@ -22,6 +22,10 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.hardware.camera2.CameraManager
+import com.herohan.uvcapp.CameraException
 import com.herohan.uvcapp.CameraHelper
 import com.herohan.uvcapp.ICameraHelper
 import com.serenegiant.usb.Size
@@ -53,6 +57,12 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var bildZeit = 0L
     @Volatile private var verbunden = false
     private var groesseGewaehlt = false
+    private var uvcVersuch = 0
+    private var flaecheBereit = false
+    private var externe: ExterneKamera? = null
+    private var externeAktiv = false
+    private var kameraHandler: Handler? = null
+    private var kameraThread: HandlerThread? = null
 
     private lateinit var analyseThread: HandlerThread
     private lateinit var analyse: Handler
@@ -62,7 +72,7 @@ class MainActivity : AppCompatActivity() {
         if (uri != null) oeffneBild(uri)
     }
     private val kameraRecht = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) verbindeErstesGeraet()
+        if (ok && !versucheExterne()) verbindeErstesGeraet()
         else status.text = "Ohne Kamera-Berechtigung kann Android die USB-Kamera nicht freigeben."
     }
 
@@ -79,9 +89,16 @@ class MainActivity : AppCompatActivity() {
         liveSchalter = findViewById(R.id.live)
 
         vorschau.holder.addCallback(object : SurfaceHolder.Callback {
-            override fun surfaceCreated(h: SurfaceHolder) { kamera?.addSurface(h.surface, false) }
+            override fun surfaceCreated(h: SurfaceHolder) {
+                flaecheBereit = true
+                if (!externeAktiv) kamera?.addSurface(h.surface, false)
+                versucheExterne()
+            }
             override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) {}
-            override fun surfaceDestroyed(h: SurfaceHolder) { kamera?.removeSurface(h.surface) }
+            override fun surfaceDestroyed(h: SurfaceHolder) {
+                flaecheBereit = false
+                if (!externeAktiv) kamera?.removeSurface(h.surface)
+            }
         })
 
         findViewById<Button>(R.id.messen).setOnClickListener { messen() }
@@ -89,6 +106,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.verlauf).setOnClickListener { startActivity(Intent(this, VerlaufActivity::class.java)) }
         findViewById<TextView>(R.id.einstellungen).setOnClickListener { startActivity(Intent(this, EinstellungenActivity::class.java)) }
         findViewById<TextView>(R.id.pflanze).setOnClickListener { waehlePflanze() }
+        status.setOnClickListener { zeigeDiagnose() }
+        hinweis.setOnClickListener { zeigeDiagnose() }
         liveSchalter.setOnCheckedChangeListener { _, an -> if (!an) { overlay.zeige(null); zeigeWerte(null) } }
 
         analyseThread = HandlerThread("analyse").apply { start() }
@@ -102,11 +121,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        kameraThread = HandlerThread("kamera").apply { start() }
+        kameraHandler = Handler(kameraThread!!.looper)
+        (getSystemService(CAMERA_SERVICE) as CameraManager).registerAvailabilityCallback(verfuegbar, kameraHandler)
         if (kamera == null) {
             kamera = CameraHelper().apply { setStateCallback(zustand) }
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            verbindeErstesGeraet()
+            if (!versucheExterne()) verbindeErstesGeraet()
         } else {
             kameraRecht.launch(Manifest.permission.CAMERA)
         }
@@ -118,10 +140,14 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
         laeuft = false
         analyse.removeCallbacksAndMessages(null)
+        (getSystemService(CAMERA_SERVICE) as CameraManager).unregisterAvailabilityCallback(verfuegbar)
+        externe?.schliesse(); externe = null; externeAktiv = false
+        kameraThread?.quitSafely(); kameraThread = null; kameraHandler = null
         kamera?.release()
         kamera = null
         verbunden = false
         groesseGewaehlt = false
+        uvcVersuch = 0
     }
 
     override fun onDestroy() {
@@ -129,7 +155,78 @@ class MainActivity : AppCompatActivity() {
         analyseThread.quitSafely()
     }
 
+    // ------------------------------------------------------------ Weg B: Android-Kameraschnittstelle
+    private val verfuegbar = object : CameraManager.AvailabilityCallback() {
+        override fun onCameraAvailable(id: String) {
+            if (ExterneKamera.externeIds(this@MainActivity).contains(id)) {
+                Diagnose.log("Android meldet externe Kamera $id")
+                runOnUiThread { versucheExterne() }
+            }
+        }
+    }
+
+    /** Startet die externe Kamera über Camera2, falls Android eine meldet. true = wird verwendet. */
+    private fun versucheExterne(): Boolean {
+        if (externeAktiv) return true
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return false
+        val id = ExterneKamera.externeIds(this).firstOrNull() ?: return false
+        val h = kameraHandler ?: return false
+        if (!flaecheBereit) return true   // wird in surfaceCreated erneut versucht
+        externeAktiv = true
+        // UVC-Bibliothek freigeben, damit sie dem System die Kamera nicht streitig macht
+        kamera?.closeCamera()
+        val ek = ExterneKamera(this, h,
+            beiBild = { b, w, hh -> uebernimmBild(b, w, hh) },
+            beiZustand = { text, ok ->
+                Diagnose.log("Camera2: $text")
+                runOnUiThread {
+                    verbunden = ok
+                    if (ok) { hinweis.visibility = View.GONE; status.text = "Mikroskop verbunden · $text" }
+                    else { externeAktiv = false; verbindungWeg(); status.text = "Externe Kamera: $text (Tippen für Diagnose)" }
+                }
+            })
+        externe = ek
+        ek.waehleGroesse(id)?.let { g ->
+            vorschau.holder.setFixedSize(g.width, g.height)
+            rahmen.setzeVerhaeltnis(g.width, g.height)
+        }
+        Diagnose.log("Öffne externe Kamera $id über Camera2")
+        ek.oeffne(id, vorschau.holder.surface)
+        return true
+    }
+
+    private fun uebernimmBild(b: ByteArray, w: Int, h: Int) {
+        synchronized(sperre) {
+            var puffer = bild
+            if (puffer == null || puffer.size != b.size) { puffer = ByteArray(b.size); bild = puffer }
+            System.arraycopy(b, 0, puffer, 0, b.size)
+            bildB = w; bildH = h
+        }
+        bildZeit = SystemClock.elapsedRealtime()
+    }
+
+    private fun zeigeDiagnose() {
+        val text = Diagnose.bericht(this)
+        val tv = TextView(this).apply {
+            this.text = text; setTextIsSelectable(true); textSize = 12f; setPadding(40, 20, 40, 20)
+        }
+        AlertDialog.Builder(this).setTitle("Diagnose")
+            .setView(android.widget.ScrollView(this).apply { addView(tv) })
+            .setPositiveButton("Kopieren") { _, _ ->
+                (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager)
+                    .setPrimaryClip(ClipData.newPlainText("TrichomScope-Diagnose", text))
+                Toast.makeText(this, "Kopiert – einfach in den Chat einfügen", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("Neu verbinden") { _, _ ->
+                uvcVersuch = 0
+                if (!versucheExterne()) { kamera?.closeCamera(); verbindeErstesGeraet() }
+            }
+            .setNegativeButton("Schließen", null).show()
+    }
+
+    // ------------------------------------------------------------ Weg A: UVC-Bibliothek
     private fun verbindeErstesGeraet() {
+        if (externeAktiv) return
         val k = kamera ?: return
         val liste = k.deviceList
         if (!liste.isNullOrEmpty() && !verbunden) k.selectDevice(liste[0])
@@ -138,18 +235,20 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------ Kamera-Ereignisse
     private val zustand = object : ICameraHelper.StateCallback {
         override fun onAttach(device: UsbDevice) {
+            Diagnose.log("USB angeschlossen: %04x:%04x %s".format(device.vendorId, device.productId, device.productName ?: ""))
+            if (externeAktiv) return
             if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
                 kamera?.selectDevice(device)
         }
 
         override fun onDeviceOpen(device: UsbDevice, isFirstOpen: Boolean) {
-            val p = UVCParam()
-            p.setQuirks(UVCCamera.UVC_QUIRK_FIX_BANDWIDTH)
-            kamera?.openCamera(p)
+            if (externeAktiv) return
+            oeffneUvc()
         }
 
         override fun onCameraOpen(device: UsbDevice) {
             val k = kamera ?: return
+            Diagnose.log("UVC geöffnet")
             k.startPreview()
             // größte Auflösung bis Full HD wählen (einmal pro Verbindung)
             if (!groesseGewaehlt) {
@@ -200,9 +299,42 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { verbindungWeg() }
         }
 
+        override fun onError(device: UsbDevice, e: CameraException) {
+            val grund = listOfNotNull(e.message, e.cause?.message).joinToString(" / ")
+            Diagnose.log("UVC-Fehler (Versuch ${uvcVersuch + 1}, Code ${e.code}): $grund")
+            uvcVersuch++
+            runOnUiThread {
+                when {
+                    versucheExterne() -> {}
+                    uvcVersuch < 3 -> {
+                        status.text = "Öffnen fehlgeschlagen, neuer Versuch ($uvcVersuch/2) …"
+                        analyse.postDelayed({ oeffneUvc() }, 800)
+                    }
+                    else -> status.text = "Mikroskop lässt sich per USB nicht öffnen. Tippen für Diagnose."
+                }
+            }
+        }
+
         override fun onCancel(device: UsbDevice) {
             runOnUiThread { status.text = "USB-Zugriff wurde nicht erlaubt. Mikroskop neu einstecken." }
         }
+    }
+
+    /** Öffnet per UVC; je Versuch andere Einstellungen. */
+    private fun oeffneUvc() {
+        val k = kamera ?: return
+        val p = UVCParam()
+        when (uvcVersuch) {
+            0 -> p.setQuirks(UVCCamera.UVC_QUIRK_FIX_BANDWIDTH)
+            1 -> {}  // ohne Sonderbehandlung
+            else -> {
+                // kleinste angebotene Auflösung probieren
+                runCatching { k.supportedSizeList }.getOrNull()?.minByOrNull { it.width * it.height }?.let { p.previewSize = it }
+                p.setQuirks(UVCCamera.UVC_QUIRK_FIX_BANDWIDTH)
+            }
+        }
+        Diagnose.log("UVC öffnen, Versuch ${uvcVersuch + 1}" + (p.previewSize?.let { " mit ${it.width}×${it.height}" } ?: ""))
+        k.openCamera(p)
     }
 
     private fun verbindungWeg() {
