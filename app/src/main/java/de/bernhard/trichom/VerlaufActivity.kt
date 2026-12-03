@@ -158,6 +158,7 @@ class VerlaufActivity : AppCompatActivity() {
         append("${fmt.format(Date(m.zeit))} · ${m.pflanze} · ${m.n} Köpfe\n")
         append("klar %.0f %%  ·  milchig %.0f %%  ·  bernstein %.0f %%".format(
             m.prozent(m.klar), m.prozent(m.milchig), m.prozent(m.bernstein)))
+        if (m.dichte >= 0) append("\n%.0f Köpfe/mm²".format(m.dichte) + (if (m.kopfUm > 0) " · Ø %.0f µm".format(m.kopfUm) else ""))
         if (m.notiz.isNotEmpty()) append("\n${m.notiz}")
     }
 

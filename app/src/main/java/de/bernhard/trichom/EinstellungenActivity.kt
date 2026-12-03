@@ -76,6 +76,23 @@ class EinstellungenActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, an -> p = p.copy(schaerfeFilter = an); Einstellungen.speichere(this@EinstellungenActivity, p) }
         })
 
+        // Maßstab
+        val mmB = Massstab.mmBreite(this)
+        inhalt.addView(TextView(this).apply {
+            this.text = "📏 Maßstab"; textSize = 16f; setTextColor(text); setPadding(0, pad * 2, 0, 0)
+        })
+        inhalt.addView(TextView(this).apply {
+            this.text = if (mmB > 0) "Bildbreite = %.2f mm (festgelegt am %s). Gilt nur bei gleichem Abstand/Zoom.".format(
+                mmB, java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.GERMANY).format(java.util.Date(Massstab.zeit(this@EinstellungenActivity))))
+            else "Noch nicht festgelegt. Lineal oder Millimeterpapier mit dem Mikroskop messen (MESSEN), " +
+                "dann in der Ergebnisansicht 📏 tippen und zwei Striche mit bekanntem Abstand antippen."
+            textSize = 13f; setTextColor(text2)
+        })
+        if (mmB > 0) inhalt.addView(Button(this).apply {
+            this.text = "Maßstab löschen"
+            setOnClickListener { Massstab.loesche(this@EinstellungenActivity); aufbauen() }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
         inhalt.addView(Button(this).apply {
             this.text = "Auf Standardwerte zurücksetzen"
             setOnClickListener {

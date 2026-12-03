@@ -16,6 +16,7 @@ import android.widget.ProgressBar
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import org.opencv.android.OpenCVLoader
@@ -35,7 +36,9 @@ class ErgebnisActivity : AppCompatActivity() {
         const val NUR_ANSEHEN = "nurAnsehen"
     }
 
-    private lateinit var bildAnsicht: ImageView
+    private lateinit var bildAnsicht: ZoomBild
+    private var kalibrieren = false
+    private val massPunkte = ArrayList<android.graphics.PointF>()
     private lateinit var werte: TextView
     private lateinit var laden: ProgressBar
     private lateinit var notiz: EditText
@@ -58,11 +61,7 @@ class ErgebnisActivity : AppCompatActivity() {
             fitsSystemWindows = true
             setPadding((12 * d).toInt(), (12 * d).toInt(), (12 * d).toInt(), (12 * d).toInt())
         }
-        bildAnsicht = ImageView(this).apply {
-            adjustViewBounds = true
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setBackgroundColor(0xFF000000.toInt())
-        }
+        bildAnsicht = ZoomBild(this).apply { setBackgroundColor(0xFF000000.toInt()) }
         laden = ProgressBar(this)
         werte = TextView(this).apply {
             textSize = 16f
@@ -77,7 +76,7 @@ class ErgebnisActivity : AppCompatActivity() {
             werte.text = intent.getStringExtra("text") ?: ""
             laden.visibility = android.view.View.GONE
             setContentView(wurzel)
-            thread { Bildablage.lade(this, pfad)?.let { b -> runOnUiThread { bildAnsicht.setImageBitmap(b) } } }
+            thread { Bildablage.lade(this, pfad)?.let { b -> runOnUiThread { bildAnsicht.setzeBild(b) } } }
             return
         }
 
@@ -98,6 +97,7 @@ class ErgebnisActivity : AppCompatActivity() {
         }
         knopf("Verwerfen", 1f) { finish() }
         knopf("⚙", 0.5f) { startActivity(Intent(this, EinstellungenActivity::class.java)) }
+        knopf("📏", 0.5f) { starteKalibrierung() }
         knopf("Speichern", 1.4f) { speichern() }.apply {
             backgroundTintList = ContextCompat.getColorStateList(this@ErgebnisActivity, R.color.akzent)
             setTextColor(0xFF0F1410.toInt())
@@ -132,7 +132,7 @@ class ErgebnisActivity : AppCompatActivity() {
                 e.onSuccess {
                     ergebnis = it
                     markiert = Zeichnen.markiert(q, it)
-                    bildAnsicht.setImageBitmap(markiert)
+                    if (!kalibrieren) bildAnsicht.setzeBild(markiert)
                     werte.text = beschreibe(it)
                 }.onFailure { werte.text = "Fehler bei der Auswertung: ${it.message}" }
             }
@@ -140,7 +140,14 @@ class ErgebnisActivity : AppCompatActivity() {
     }
 
     private fun beschreibe(e: Ergebnis) = buildString {
+        val mmB = Massstab.mmBreite(this@ErgebnisActivity)
         append("${e.n} Köpfe im scharfen Bereich (%.0f %% des Bildes)\n".format(e.scharfAnteil * 100))
+        val dichte = Massstab.dichte(e, mmB)
+        if (dichte != null) {
+            append("%.0f Köpfe/mm² · Fläche %.2f mm²".format(dichte, Massstab.flaeche(e, mmB)))
+            Massstab.kopfUm(e, mmB)?.let { append(" · Kopf Ø ≈ %.0f µm".format(it)) }
+            append("\n")
+        } else append("📏 Für Köpfe/mm² einmal den Maßstab festlegen (Lineal/mm-Papier)\n")
         append("klar %.0f %%   ·   milchig %.0f %%   ·   bernstein %.0f %%".format(
             e.prozent(Klasse.KLAR), e.prozent(Klasse.MILCHIG), e.prozent(Klasse.BERNSTEIN)))
         if (e.n < 30) append("\n⚠ Wenige Köpfe – für eine verlässliche Aussage mehrere Stellen messen.")
@@ -150,6 +157,7 @@ class ErgebnisActivity : AppCompatActivity() {
         val e = ergebnis ?: return
         val m = markiert ?: return
         val id = System.currentTimeMillis()
+        val mmB = Massstab.mmBreite(this)
         val pflanze = Pflanzen.alle(this).getOrNull(pflanzeWahl.selectedItemPosition) ?: Pflanzen.aktiv(this)
         Pflanzen.waehle(this, pflanze)
         val name = Bildablage.dateiname("Messung", id)
@@ -163,9 +171,63 @@ class ErgebnisActivity : AppCompatActivity() {
             n = e.n, klar = e.anzahl(Klasse.KLAR), milchig = e.anzahl(Klasse.MILCHIG),
             bernstein = e.anzahl(Klasse.BERNSTEIN), bild = markiertUri.toString(),
             notiz = notiz.text.toString().trim(), typ = "messung", original = originalUri?.toString() ?: "",
+            dichte = Massstab.dichte(e, mmB) ?: -1f, flaecheMm2 = Massstab.flaeche(e, mmB) ?: -1f,
+            kopfUm = Massstab.kopfUm(e, mmB) ?: -1f,
         ))
         Toast.makeText(this, "Gespeichert in Bilder/${Bildablage.HAUPTORDNER}/${Bildablage.ordnerName(pflanze)}", Toast.LENGTH_LONG).show()
         finish()
+    }
+
+    // ---------------------------------------------------------------- Maßstab festlegen
+    private fun starteKalibrierung() {
+        val q = quelle ?: return
+        AlertDialog.Builder(this).setTitle("📏 Maßstab festlegen")
+            .setMessage("Dieses Bild sollte ein Lineal oder Millimeterpapier zeigen – mit derselben Vergrößerung " +
+                "und demselben Abstand, mit dem du die Blüten misst.\n\n" +
+                "Zoome hinein und tippe auf zwei Markierungen mit bekanntem Abstand (z. B. zwei mm-Striche).")
+            .setPositiveButton("Los") { _, _ ->
+                kalibrieren = true
+                massPunkte.clear(); bildAnsicht.punkte = emptyList()
+                bildAnsicht.setzeBild(q)
+                werte.text = "📏 Ersten Punkt antippen …"
+                bildAnsicht.beiTipp = { x, y -> massPunkt(x, y) }
+            }
+            .setNegativeButton("Abbrechen", null).show()
+    }
+
+    private fun massPunkt(x: Float, y: Float) {
+        if (massPunkte.size >= 2) massPunkte.clear()
+        massPunkte.add(android.graphics.PointF(x, y))
+        bildAnsicht.punkte = massPunkte.toList()
+        if (massPunkte.size == 1) { werte.text = "📏 Zweiten Punkt antippen …"; return }
+        val a = massPunkte[0]; val b = massPunkte[1]
+        val px = kotlin.math.hypot(b.x - a.x, b.y - a.y)
+        if (px < 5f) { werte.text = "Punkte zu nah beieinander – nochmal"; massPunkte.clear(); return }
+        val feld = EditText(this).apply {
+            setText("1"); inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            selectAll()
+        }
+        AlertDialog.Builder(this).setTitle("Abstand zwischen den Punkten (mm)").setView(feld)
+            .setPositiveButton("Übernehmen") { _, _ ->
+                val mm = feld.text.toString().replace(',', '.').toFloatOrNull()
+                val q = quelle
+                if (mm == null || mm <= 0f || q == null) { werte.text = "Ungültige Eingabe – nochmal"; massPunkte.clear(); return@setPositiveButton }
+                // Punkte liegen in Koordinaten der angezeigten Bitmap (= quelle)
+                val mmBreite = mm / px * q.width
+                Massstab.setze(this, mmBreite)
+                Toast.makeText(this, "Maßstab: Bildbreite = %.2f mm".format(mmBreite), Toast.LENGTH_LONG).show()
+                beendeKalibrierung()
+            }
+            .setNegativeButton("Nochmal") { _, _ -> massPunkte.clear(); bildAnsicht.punkte = emptyList(); werte.text = "📏 Ersten Punkt antippen …" }
+            .setOnCancelListener { beendeKalibrierung() }
+            .show()
+    }
+
+    private fun beendeKalibrierung() {
+        kalibrieren = false
+        bildAnsicht.beiTipp = null; bildAnsicht.punkte = emptyList()
+        markiert?.let { bildAnsicht.setzeBild(it) }
+        ergebnis?.let { werte.text = beschreibe(it) }
     }
 
     private fun ladeVerkleinert(pfad: String, maxKante: Int): Bitmap? {

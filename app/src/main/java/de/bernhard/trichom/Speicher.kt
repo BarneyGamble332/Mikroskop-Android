@@ -62,6 +62,12 @@ data class Messung(
     val typ: String = "messung",
     /** unbearbeitetes Mikroskopbild */
     val original: String = "",
+    /** Köpfe pro mm² (−1 = ohne Maßstab) */
+    val dichte: Float = -1f,
+    /** ausgewertete Fläche in mm² (−1 = ohne Maßstab) */
+    val flaecheMm2: Float = -1f,
+    /** Median-Kopfdurchmesser in µm (−1 = ohne Maßstab) */
+    val kopfUm: Float = -1f,
 ) {
     val istFoto get() = typ == "foto"
     fun prozent(x: Int) = if (n == 0) 0f else 100f * x / n
@@ -70,6 +76,7 @@ data class Messung(
         put("id", id); put("zeit", zeit); put("pflanze", pflanze)
         put("n", n); put("klar", klar); put("milchig", milchig); put("bernstein", bernstein)
         put("bild", bild); put("notiz", notiz); put("typ", typ); put("original", original)
+        put("dichte", dichte.toDouble()); put("flaeche", flaecheMm2.toDouble()); put("kopfUm", kopfUm.toDouble())
     }
 
     companion object {
@@ -78,6 +85,8 @@ data class Messung(
             o.getInt("n"), o.getInt("klar"), o.getInt("milchig"), o.getInt("bernstein"),
             o.optString("bild"), o.optString("notiz"),
             o.optString("typ", "messung"), o.optString("original"),
+            o.optDouble("dichte", -1.0).toFloat(), o.optDouble("flaeche", -1.0).toFloat(),
+            o.optDouble("kopfUm", -1.0).toFloat(),
         )
     }
 }
@@ -123,13 +132,16 @@ object Messungen {
     fun alsCsv(ctx: Context): File {
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.GERMANY)
         val f = File(ctx.cacheDir, "trichom_messungen.csv")
-        f.writeText("zeit;pflanze;typ;koepfe;klar;milchig;bernstein;klar_proz;milchig_proz;bernstein_proz;notiz\n")
+        f.writeText("zeit;pflanze;typ;koepfe;klar;milchig;bernstein;klar_proz;milchig_proz;bernstein_proz;koepfe_pro_mm2;flaeche_mm2;kopf_um;notiz\n")
         for (m in alle(ctx)) {
             f.appendText(listOf(
                 fmt.format(Date(m.zeit)), m.pflanze, m.typ, m.n, m.klar, m.milchig, m.bernstein,
                 "%.1f".format(Locale.GERMANY, m.prozent(m.klar)),
                 "%.1f".format(Locale.GERMANY, m.prozent(m.milchig)),
                 "%.1f".format(Locale.GERMANY, m.prozent(m.bernstein)),
+                if (m.dichte >= 0) "%.1f".format(Locale.GERMANY, m.dichte) else "",
+                if (m.flaecheMm2 >= 0) "%.3f".format(Locale.GERMANY, m.flaecheMm2) else "",
+                if (m.kopfUm >= 0) "%.0f".format(Locale.GERMANY, m.kopfUm) else "",
                 m.notiz.replace(";", ","),
             ).joinToString(";") + "\n")
         }
@@ -174,5 +186,44 @@ object Zeichnen {
             Paint().apply { color = Color.argb(170, 0, 0, 0) })
         zeilen.forEachIndexed { i, (s, f) -> t.color = f; c.drawText(s, t.textSize * 0.5f, zh * (i + 1), t) }
         return bmp
+    }
+}
+
+/**
+ * Maßstab: wie viele Millimeter die volle Bildbreite zeigt (bei gleicher Vergrößerung/Abstand).
+ * Einmal mit Lineal oder Millimeterpapier kalibrieren.
+ */
+object Massstab {
+    private const val NAME = "einstellungen"
+
+    fun mmBreite(ctx: Context): Float =
+        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getFloat("mmBildbreite", 0f)
+
+    fun setze(ctx: Context, mmBildbreite: Float) =
+        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putFloat("mmBildbreite", mmBildbreite)
+            .putLong("mmZeit", System.currentTimeMillis()).apply()
+
+    fun loesche(ctx: Context) =
+        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().remove("mmBildbreite").remove("mmZeit").apply()
+
+    fun zeit(ctx: Context): Long = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getLong("mmZeit", 0L)
+
+    /** ausgewertete (scharfe) Fläche in mm², oder null ohne Maßstab */
+    fun flaeche(e: Ergebnis, mmB: Float): Float? {
+        if (mmB <= 0f || e.bildBreite == 0) return null
+        val mmH = mmB * e.bildHoehe / e.bildBreite
+        return mmB * mmH * e.scharfAnteil
+    }
+
+    fun dichte(e: Ergebnis, mmB: Float): Float? {
+        val f = flaeche(e, mmB) ?: return null
+        return if (f > 0.0001f) e.n / f else null
+    }
+
+    /** mittlerer Kopfdurchmesser (Median) in µm */
+    fun kopfUm(e: Ergebnis, mmB: Float): Float? {
+        if (mmB <= 0f || e.koepfe.isEmpty()) return null
+        val d = e.koepfe.map { 2f * it.r }.sorted()[e.koepfe.size / 2]
+        return d * mmB / e.bildBreite * 1000f
     }
 }

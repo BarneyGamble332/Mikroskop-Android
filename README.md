@@ -20,6 +20,13 @@ Unter **Releases → apk-latest** die Datei `TrichomScope.apk` aufs Handy laden 
 `Messung_…jpg` (ausgewertet), `Messung_…_original.jpg` (Mikroskopbild), `Foto_…jpg` (Handykamera).
 7. **Bild laden**: wertet ein vorhandenes Foto aus (z. B. aus der Anesok-App, falls USB nicht klappt).
 
+**Zoom**: In der Ergebnis- und Bildansicht mit zwei Fingern zoomen, mit einem verschieben, Doppeltipp = 3×/zurück.
+
+**Köpfe pro mm²**: Einmal einen Maßstab festlegen – Lineal oder Millimeterpapier mit gleichem Abstand/Zoom
+wie bei den Blüten aufnehmen (MESSEN), in der Ergebnisansicht 📏 tippen, zwei Striche mit bekanntem Abstand
+antippen und den Abstand in mm eingeben. Danach zeigt die App Köpfe/mm² (bezogen auf die scharfe, ausgewertete
+Fläche) und den mittleren Kopfdurchmesser in µm. Bei geändertem Abstand neu kalibrieren.
+
 Kreisfarben: blau = klar · weiß = milchig · orange = bernstein.
 
 ## Wie die Erkennung arbeitet

@@ -447,8 +447,9 @@ class MainActivity : AppCompatActivity() {
                     rgb.release()
                     if (e != null) runOnUiThread {
                         if (liveSchalter.isChecked) { overlay.zeige(e); zeigeWerte(e) }
-                        status.text = "Mikroskop verbunden · ${bildB}×${bildH} · scharf: %.0f %% des Bildes"
-                            .format(e.scharfAnteil * 100)
+                        val d = Massstab.dichte(e, Massstab.mmBreite(this@MainActivity))
+                        status.text = "Mikroskop verbunden · ${bildB}×${bildH} · scharf: %.0f %%".format(e.scharfAnteil * 100) +
+                            (if (d != null) " · %.0f Köpfe/mm²".format(d) else "")
                     }
                 }
             }
