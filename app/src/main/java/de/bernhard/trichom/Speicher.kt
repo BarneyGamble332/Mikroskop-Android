@@ -56,14 +56,20 @@ object Einstellungen {
 data class Messung(
     val id: Long, val zeit: Long, val pflanze: String,
     val n: Int, val klar: Int, val milchig: Int, val bernstein: Int,
+    /** markiertes Bild (Messung) bzw. Foto; content://-Uri oder Dateipfad (ältere Versionen) */
     val bild: String, val notiz: String = "",
+    /** "messung" oder "foto" (Handykamera) */
+    val typ: String = "messung",
+    /** unbearbeitetes Mikroskopbild */
+    val original: String = "",
 ) {
+    val istFoto get() = typ == "foto"
     fun prozent(x: Int) = if (n == 0) 0f else 100f * x / n
 
     fun json() = JSONObject().apply {
         put("id", id); put("zeit", zeit); put("pflanze", pflanze)
         put("n", n); put("klar", klar); put("milchig", milchig); put("bernstein", bernstein)
-        put("bild", bild); put("notiz", notiz)
+        put("bild", bild); put("notiz", notiz); put("typ", typ); put("original", original)
     }
 
     companion object {
@@ -71,6 +77,7 @@ data class Messung(
             o.getLong("id"), o.getLong("zeit"), o.getString("pflanze"),
             o.getInt("n"), o.getInt("klar"), o.getInt("milchig"), o.getInt("bernstein"),
             o.optString("bild"), o.optString("notiz"),
+            o.optString("typ", "messung"), o.optString("original"),
         )
     }
 }
@@ -94,18 +101,32 @@ object Messungen {
 
     fun loesche(ctx: Context, id: Long) {
         val rest = alle(ctx).filter { m ->
-            if (m.id == id) { runCatching { File(m.bild).delete() }; false } else true
+            if (m.id == id) { Bildablage.loesche(ctx, m.bild); Bildablage.loesche(ctx, m.original); false } else true
         }
-        datei(ctx).writeText(rest.joinToString("") { it.json().toString() + "\n" })
+        schreibe(ctx, rest)
+    }
+
+    private fun schreibe(ctx: Context, l: List<Messung>) =
+        datei(ctx).writeText(l.joinToString("") { it.json().toString() + "\n" })
+
+    fun aendere(ctx: Context, m: Messung) = schreibe(ctx, alle(ctx).map { if (it.id == m.id) m else it })
+
+    fun pflanzeUmbenennen(ctx: Context, alt: String, neu: String) {
+        schreibe(ctx, alle(ctx).map { m ->
+            if (m.pflanze != alt) m else {
+                Bildablage.verschiebe(ctx, m.bild, neu); Bildablage.verschiebe(ctx, m.original, neu)
+                m.copy(pflanze = neu)
+            }
+        })
     }
 
     fun alsCsv(ctx: Context): File {
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.GERMANY)
         val f = File(ctx.cacheDir, "trichom_messungen.csv")
-        f.writeText("zeit;pflanze;koepfe;klar;milchig;bernstein;klar_proz;milchig_proz;bernstein_proz;notiz\n")
+        f.writeText("zeit;pflanze;typ;koepfe;klar;milchig;bernstein;klar_proz;milchig_proz;bernstein_proz;notiz\n")
         for (m in alle(ctx)) {
             f.appendText(listOf(
-                fmt.format(Date(m.zeit)), m.pflanze, m.n, m.klar, m.milchig, m.bernstein,
+                fmt.format(Date(m.zeit)), m.pflanze, m.typ, m.n, m.klar, m.milchig, m.bernstein,
                 "%.1f".format(Locale.GERMANY, m.prozent(m.klar)),
                 "%.1f".format(Locale.GERMANY, m.prozent(m.milchig)),
                 "%.1f".format(Locale.GERMANY, m.prozent(m.bernstein)),

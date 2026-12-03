@@ -116,9 +116,11 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.messen).setOnClickListener { messen() }
         findViewById<Button>(R.id.laden).setOnClickListener { bildWahl.launch("image/*") }
-        findViewById<Button>(R.id.verlauf).setOnClickListener { startActivity(Intent(this, VerlaufActivity::class.java)) }
+        findViewById<TextView>(R.id.verlauf).setOnClickListener { startActivity(Intent(this, VerlaufActivity::class.java)) }
+        findViewById<Button>(R.id.foto).setOnClickListener { foto() }
+        fotoUri = savedInstanceState?.getString("fotoUri")?.let { Uri.parse(it) }
+        fotoPflanze = savedInstanceState?.getString("fotoPflanze") ?: ""
         findViewById<TextView>(R.id.einstellungen).setOnClickListener { startActivity(Intent(this, EinstellungenActivity::class.java)) }
-        findViewById<TextView>(R.id.pflanze).setOnClickListener { waehlePflanze() }
         status.setOnClickListener { zeigeDiagnose() }
         hinweis.setOnClickListener { zeigeDiagnose() }
         liveSchalter.setOnCheckedChangeListener { _, an -> if (!an) { overlay.zeige(null); zeigeWerte(null) } }
@@ -129,7 +131,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        findViewById<TextView>(R.id.pflanze).text = Einstellungen.pflanze(this) + " ▾"
+        zeigePflanzen()
     }
 
     override fun onStart() {
@@ -529,27 +531,105 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent(this, ErgebnisActivity::class.java).putExtra(ErgebnisActivity.PFAD, f.absolutePath))
     }
 
-    private fun waehlePflanze() {
-        val vorhanden = (Messungen.pflanzen(this) + Einstellungen.pflanze(this)).distinct()
-        val eintraege = (vorhanden + "＋ Neue Pflanze …").toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Pflanze wählen")
-            .setItems(eintraege) { _, i ->
-                if (i < vorhanden.size) setzePflanze(vorhanden[i])
-                else {
-                    val feld = EditText(this).apply { hint = "Name, z. B. Sorte oder Nummer" }
-                    AlertDialog.Builder(this).setTitle("Neue Pflanze").setView(feld)
+    // ------------------------------------------------------------ Pflanzen
+    private fun zeigePflanzen() {
+        val leiste = findViewById<android.widget.LinearLayout>(R.id.pflanzenLeiste)
+        leiste.removeAllViews()
+        val d = resources.displayMetrics.density
+        val aktiv = Pflanzen.aktiv(this)
+        fun chip(text: String, an: Boolean, klick: () -> Unit, lang: (() -> Unit)? = null) {
+            val t = TextView(this).apply {
+                this.text = text; textSize = 15f
+                setPadding((16 * d).toInt(), (7 * d).toInt(), (16 * d).toInt(), (7 * d).toInt())
+                setBackgroundResource(if (an) R.drawable.chip_an else R.drawable.chip_aus)
+                setTextColor(if (an) 0xFF0F1410.toInt() else ContextCompat.getColor(this@MainActivity, R.color.text))
+                if (an) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setOnClickListener { klick() }
+                lang?.let { l -> setOnLongClickListener { l(); true } }
+            }
+            leiste.addView(t, android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = (8 * d).toInt() })
+        }
+        for (p in Pflanzen.alle(this)) {
+            chip("🌿 $p", p == aktiv, { Pflanzen.waehle(this, p); zeigePflanzen() }, { pflanzeBearbeiten(p) })
+        }
+        chip("＋", false, { neuePflanze() })
+    }
+
+    private fun neuePflanze() {
+        val feld = EditText(this).apply { hint = "Name, z. B. Sorte oder Nummer"; setSingleLine() }
+        AlertDialog.Builder(this).setTitle("Neue Pflanze").setView(feld)
+            .setPositiveButton("Anlegen") { _, _ ->
+                if (!Pflanzen.neu(this, feld.text.toString().trim()))
+                    Toast.makeText(this, "Name leer oder schon vorhanden", Toast.LENGTH_SHORT).show()
+                zeigePflanzen()
+            }
+            .setNegativeButton("Abbrechen", null).show()
+    }
+
+    private fun pflanzeBearbeiten(p: String) {
+        val anzahl = Messungen.alle(this).count { it.pflanze == p }
+        AlertDialog.Builder(this).setTitle("🌿 $p")
+            .setItems(arrayOf("Umbenennen", "Löschen")) { _, i ->
+                if (i == 0) {
+                    val feld = EditText(this).apply { setText(p); setSingleLine(); selectAll() }
+                    AlertDialog.Builder(this).setTitle("Umbenennen").setView(feld)
                         .setPositiveButton("OK") { _, _ ->
-                            val n = feld.text.toString().trim()
-                            if (n.isNotEmpty()) setzePflanze(n)
+                            if (!Pflanzen.umbenennen(this, p, feld.text.toString().trim()))
+                                Toast.makeText(this, "Name leer oder schon vorhanden", Toast.LENGTH_SHORT).show()
+                            zeigePflanzen()
                         }
+                        .setNegativeButton("Abbrechen", null).show()
+                } else {
+                    AlertDialog.Builder(this).setTitle("„$p“ löschen?")
+                        .setMessage(if (anzahl == 0) "Die Pflanze hat noch keine Einträge."
+                            else "$anzahl Einträge (Messungen und Fotos) samt Bildern werden endgültig gelöscht.")
+                        .setPositiveButton("Löschen") { _, _ -> Pflanzen.loesche(this, p); zeigePflanzen() }
                         .setNegativeButton("Abbrechen", null).show()
                 }
             }.show()
     }
 
-    private fun setzePflanze(n: String) {
-        Einstellungen.setzePflanze(this, n)
-        findViewById<TextView>(R.id.pflanze).text = "$n ▾"
+    // ------------------------------------------------------------ Foto mit der Handykamera
+    private var fotoUri: Uri? = null
+    private var fotoPflanze = ""
+
+    private val fotoAufnahme = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val u = fotoUri ?: return@registerForActivityResult
+        fotoUri = null
+        if (ok) {
+            val jetzt = System.currentTimeMillis()
+            Messungen.neu(this, Messung(id = jetzt, zeit = jetzt, pflanze = fotoPflanze,
+                n = 0, klar = 0, milchig = 0, bernstein = 0, bild = u.toString(), typ = "foto"))
+            Toast.makeText(this, "Foto gespeichert in Bilder/${Bildablage.HAUPTORDNER}/${Bildablage.ordnerName(fotoPflanze)}",
+                Toast.LENGTH_LONG).show()
+        } else {
+            Bildablage.loesche(this, u.toString())
+        }
+    }
+
+    private val kameraRechtFuerFoto = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) foto() else Toast.makeText(this, "Für Fotos wird die Kamera-Berechtigung gebraucht", Toast.LENGTH_LONG).show()
+    }
+
+    private fun foto() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            kameraRechtFuerFoto.launch(Manifest.permission.CAMERA); return
+        }
+        val p = Pflanzen.aktiv(this)
+        val u = Bildablage.neuerEintrag(this, p, Bildablage.dateiname("Foto"))
+        if (u == null) { Toast.makeText(this, "Speicherplatz für Foto nicht verfügbar", Toast.LENGTH_SHORT).show(); return }
+        fotoUri = u; fotoPflanze = p
+        runCatching { fotoAufnahme.launch(u) }.onFailure {
+            Bildablage.loesche(this, u.toString()); fotoUri = null
+            Toast.makeText(this, "Keine Kamera-App gefunden", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        fotoUri?.let { out.putString("fotoUri", it.toString()) }
+        out.putString("fotoPflanze", fotoPflanze)
     }
 }

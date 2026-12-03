@@ -22,26 +22,37 @@
             android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/pflanze"
+            android:id="@+id/verlauf"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@color/flaeche"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="6dp"
-            android:text="Pflanze 1 ▾"
-            android:textColor="@color/text"
-            android:textSize="15sp" />
+            android:padding="6dp"
+            android:text="📈"
+            android:textSize="22sp" />
 
         <TextView
             android:id="@+id/einstellungen"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
+            android:layout_marginStart="6dp"
             android:padding="6dp"
             android:text="⚙"
             android:textColor="@color/text"
             android:textSize="22sp" />
     </LinearLayout>
+
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="8dp"
+        android:paddingBottom="8dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/pflanzenLeiste"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
 
     <TextView
         android:id="@+id/status"
@@ -135,11 +146,11 @@
             android:textStyle="bold" />
 
         <Button
-            android:id="@+id/verlauf"
+            android:id="@+id/foto"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Verlauf" />
+            android:text="📷 Foto" />
     </LinearLayout>
 
     <androidx.appcompat.widget.SwitchCompat

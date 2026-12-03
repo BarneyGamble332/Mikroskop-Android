@@ -9,7 +9,11 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.BaseAdapter
+import android.graphics.Bitmap
+import android.util.LruCache
 import android.widget.Button
+import android.widget.ImageView
+import kotlin.concurrent.thread
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.Spinner
@@ -46,7 +50,7 @@ class VerlaufActivity : AppCompatActivity() {
         diagramm = VerlaufDiagramm(this)
         wurzel.addView(diagramm, LinearLayout.LayoutParams(MATCH_PARENT, (200 * d).toInt()))
         wurzel.addView(TextView(this).apply {
-            text = "Antippen: Bild ansehen · Lange drücken: löschen"; textSize = 12f
+            text = "Antippen: Bild ansehen · Lange drücken: Pflanze ändern oder löschen"; textSize = 12f
             setTextColor(ContextCompat.getColor(this@VerlaufActivity, R.color.text2))
             setPadding(0, pad / 2, 0, pad / 2)
         })
@@ -69,21 +73,38 @@ class VerlaufActivity : AppCompatActivity() {
         }
         liste.setOnItemLongClickListener { _, _, pos, _ ->
             val m = gezeigt[pos]
-            AlertDialog.Builder(this).setTitle("Messung löschen?")
-                .setMessage("${m.pflanze}, ${fmt.format(Date(m.zeit))}\nDas Bild wird ebenfalls gelöscht.")
-                .setPositiveButton("Löschen") { _, _ -> Messungen.loesche(this, m.id); fuelleAuswahl() }
-                .setNegativeButton("Abbrechen", null).show()
+            val art = if (m.istFoto) "Foto" else "Messung"
+            AlertDialog.Builder(this).setTitle("$art · ${m.pflanze}")
+                .setItems(arrayOf("Andere Pflanze zuordnen", "Löschen")) { _, i ->
+                    if (i == 0) {
+                        val andere = Pflanzen.alle(this).filter { it != m.pflanze }
+                        if (andere.isEmpty()) {
+                            android.widget.Toast.makeText(this, "Keine andere Pflanze angelegt", android.widget.Toast.LENGTH_SHORT).show()
+                        } else AlertDialog.Builder(this).setTitle("Zuordnen zu …")
+                            .setItems(andere.map { "🌿 $it" }.toTypedArray()) { _, j ->
+                                val ziel = andere[j]
+                                Bildablage.verschiebe(this, m.bild, ziel); Bildablage.verschiebe(this, m.original, ziel)
+                                Messungen.aendere(this, m.copy(pflanze = ziel))
+                                fuelleAuswahl()
+                            }.show()
+                    } else {
+                        AlertDialog.Builder(this).setTitle("$art löschen?")
+                            .setMessage("${m.pflanze}, ${fmt.format(Date(m.zeit))}\nDie Bilder werden ebenfalls gelöscht.")
+                            .setPositiveButton("Löschen") { _, _ -> Messungen.loesche(this, m.id); fuelleAuswahl() }
+                            .setNegativeButton("Abbrechen", null).show()
+                    }
+                }.show()
             true
         }
         fuelleAuswahl()
     }
 
     private fun fuelleAuswahl() {
-        val pflanzen = Messungen.pflanzen(this)
+        val pflanzen = (Pflanzen.alle(this) + Messungen.pflanzen(this)).distinct()
         val eintraege = listOf("Alle Pflanzen") + pflanzen
         val vorher = auswahl.selectedItem as? String
         auswahl.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, eintraege)
-        val ziel = vorher ?: Einstellungen.pflanze(this)
+        val ziel = vorher ?: Pflanzen.aktiv(this)
         val i = eintraege.indexOf(ziel)
         if (i >= 0) auswahl.setSelection(i)
         aktualisiere()
@@ -93,24 +114,47 @@ class VerlaufActivity : AppCompatActivity() {
         val p = auswahl.selectedItem as? String
         val alle = Messungen.alle(this)
         gezeigt = (if (p == null || p == "Alle Pflanzen") alle else alle.filter { it.pflanze == p }).reversed()
-        diagramm.zeige(if (p == null || p == "Alle Pflanzen") emptyList() else gezeigt)
-        if (p == "Alle Pflanzen" && alle.isNotEmpty()) diagramm.zeige(alle)
+        diagramm.zeige(gezeigt.filter { !it.istFoto })
+        val d = resources.displayMetrics.density
         liste.adapter = object : BaseAdapter() {
             override fun getCount() = gezeigt.size
             override fun getItem(i: Int) = gezeigt[i]
             override fun getItemId(i: Int) = gezeigt[i].id
             override fun getView(i: Int, alt: View?, eltern: ViewGroup?): View {
-                val t = (alt as? TextView) ?: TextView(this@VerlaufActivity).apply {
-                    textSize = 14f; setPadding(8, 18, 8, 18)
-                    setTextColor(ContextCompat.getColor(this@VerlaufActivity, R.color.text))
+                val zeileV = (alt as? LinearLayout) ?: LinearLayout(this@VerlaufActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(0, (6 * d).toInt(), 0, (6 * d).toInt())
+                    addView(ImageView(this@VerlaufActivity).apply { scaleType = ImageView.ScaleType.CENTER_CROP },
+                        LinearLayout.LayoutParams((64 * d).toInt(), (64 * d).toInt()).apply { marginEnd = (10 * d).toInt() })
+                    addView(TextView(this@VerlaufActivity).apply {
+                        textSize = 14f; setTextColor(ContextCompat.getColor(this@VerlaufActivity, R.color.text))
+                    }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                 }
-                t.text = zeile(gezeigt[i])
-                return t
+                val m = gezeigt[i]
+                val bildV = zeileV.getChildAt(0) as ImageView
+                (zeileV.getChildAt(1) as TextView).text = zeile(m)
+                bildV.tag = m.bild
+                val cached = vorschauen.get(m.bild)
+                bildV.setImageBitmap(cached)
+                if (cached == null) thread {
+                    val b = Bildablage.vorschau(this@VerlaufActivity, m.bild) ?: return@thread
+                    vorschauen.put(m.bild, b)
+                    runOnUiThread { if (bildV.tag == m.bild) bildV.setImageBitmap(b) }
+                }
+                return zeileV
             }
         }
     }
 
+    private val vorschauen = LruCache<String, Bitmap>(80)
+
     private fun zeile(m: Messung) = buildString {
+        if (m.istFoto) {
+            append("${fmt.format(Date(m.zeit))} · ${m.pflanze}\n📷 Foto")
+            if (m.notiz.isNotEmpty()) append("\n${m.notiz}")
+            return@buildString
+        }
         append("${fmt.format(Date(m.zeit))} · ${m.pflanze} · ${m.n} Köpfe\n")
         append("klar %.0f %%  ·  milchig %.0f %%  ·  bernstein %.0f %%".format(
             m.prozent(m.klar), m.prozent(m.milchig), m.prozent(m.bernstein)))

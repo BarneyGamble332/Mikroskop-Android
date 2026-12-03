@@ -9,11 +9,16 @@ Unter **Releases → apk-latest** die Datei `TrichomScope.apk` aufs Handy laden 
 
 ## Benutzung
 1. Mikroskop per USB-C anschließen und einschalten → App öffnet sich bzw. fragt nach USB-Zugriff.
-2. Oben die **Pflanze** wählen oder anlegen.
+2. Oben die **Pflanze** antippen.
 3. Live-Bild scharf stellen (unscharfe Bereiche werden abgedunkelt und nicht gezählt).
 4. **MESSEN** → Auswertung in voller Auflösung → mit Notiz **Speichern**.
-5. **Verlauf**: Diagramm der Anteile über die Zeit, Liste aller Messungen, CSV-Export.
-6. **Bild laden**: wertet ein vorhandenes Foto aus (z. B. aus der Anesok-App, falls USB nicht klappt).
+5. **📈 Verlauf**: Diagramm der Anteile über die Zeit, Liste mit Vorschaubildern, Einträge anderer Pflanze zuordnen, CSV-Export.
+6. **📷 Foto**: Foto mit der normalen Handykamera, wird der gewählten Pflanze zugeordnet.
+
+**Pflanzen**: Leiste oben – antippen = wählen, lange drücken = umbenennen/löschen, ＋ = neu.
+**Ablage**: Alle Bilder liegen unter `Bilder/TrichomScope/<Pflanze>/` (Galerie-Album je Pflanze):
+`Messung_…jpg` (ausgewertet), `Messung_…_original.jpg` (Mikroskopbild), `Foto_…jpg` (Handykamera).
+7. **Bild laden**: wertet ein vorhandenes Foto aus (z. B. aus der Anesok-App, falls USB nicht klappt).
 
 Kreisfarben: blau = klar · weiß = milchig · orange = bernstein.
 

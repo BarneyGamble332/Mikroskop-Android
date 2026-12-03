@@ -11,7 +11,9 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ArrayAdapter
 import android.widget.ProgressBar
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -37,6 +39,8 @@ class ErgebnisActivity : AppCompatActivity() {
     private lateinit var werte: TextView
     private lateinit var laden: ProgressBar
     private lateinit var notiz: EditText
+    private lateinit var pflanzeWahl: Spinner
+    private var quellPfad = ""
     private var quelle: Bitmap? = null
     private var markiert: Bitmap? = null
     private var ergebnis: Ergebnis? = null
@@ -73,10 +77,18 @@ class ErgebnisActivity : AppCompatActivity() {
             werte.text = intent.getStringExtra("text") ?: ""
             laden.visibility = android.view.View.GONE
             setContentView(wurzel)
-            BitmapFactory.decodeFile(pfad)?.let { bildAnsicht.setImageBitmap(it) }
+            thread { Bildablage.lade(this, pfad)?.let { b -> runOnUiThread { bildAnsicht.setImageBitmap(b) } } }
             return
         }
 
+        quellPfad = pfad
+        val pflanzen = Pflanzen.alle(this)
+        pflanzeWahl = Spinner(this).apply {
+            adapter = ArrayAdapter(this@ErgebnisActivity, android.R.layout.simple_spinner_dropdown_item,
+                pflanzen.map { "🌿 $it" })
+            setSelection(pflanzen.indexOf(Pflanzen.aktiv(this@ErgebnisActivity)).coerceAtLeast(0))
+        }
+        wurzel.addView(pflanzeWahl)
         notiz = EditText(this).apply { hint = "Notiz (optional), z. B. Blütewoche 7, Stelle oben"; textSize = 14f }
         wurzel.addView(notiz)
         val knoepfe = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -121,14 +133,14 @@ class ErgebnisActivity : AppCompatActivity() {
                     ergebnis = it
                     markiert = Zeichnen.markiert(q, it)
                     bildAnsicht.setImageBitmap(markiert)
-                    werte.text = beschreibe(it, Einstellungen.pflanze(this))
+                    werte.text = beschreibe(it)
                 }.onFailure { werte.text = "Fehler bei der Auswertung: ${it.message}" }
             }
         }
     }
 
-    private fun beschreibe(e: Ergebnis, pflanze: String) = buildString {
-        append("$pflanze · ${e.n} Köpfe im scharfen Bereich (%.0f %% des Bildes)\n".format(e.scharfAnteil * 100))
+    private fun beschreibe(e: Ergebnis) = buildString {
+        append("${e.n} Köpfe im scharfen Bereich (%.0f %% des Bildes)\n".format(e.scharfAnteil * 100))
         append("klar %.0f %%   ·   milchig %.0f %%   ·   bernstein %.0f %%".format(
             e.prozent(Klasse.KLAR), e.prozent(Klasse.MILCHIG), e.prozent(Klasse.BERNSTEIN)))
         if (e.n < 30) append("\n⚠ Wenige Köpfe – für eine verlässliche Aussage mehrere Stellen messen.")
@@ -138,15 +150,21 @@ class ErgebnisActivity : AppCompatActivity() {
         val e = ergebnis ?: return
         val m = markiert ?: return
         val id = System.currentTimeMillis()
-        val f = File(Messungen.bilderOrdner(this), "messung_$id.jpg")
-        FileOutputStream(f).use { m.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        val pflanze = Pflanzen.alle(this).getOrNull(pflanzeWahl.selectedItemPosition) ?: Pflanzen.aktiv(this)
+        Pflanzen.waehle(this, pflanze)
+        val name = Bildablage.dateiname("Messung", id)
+        val markiertUri = Bildablage.speichere(this, pflanze, name, m, 90)
+        val originalUri = Bildablage.speichereDatei(this, pflanze, name.replace(".jpg", "_original.jpg"), File(quellPfad))
+        if (markiertUri == null) {
+            Toast.makeText(this, "Bild konnte nicht gespeichert werden", Toast.LENGTH_LONG).show(); return
+        }
         Messungen.neu(this, Messung(
-            id = id, zeit = id, pflanze = Einstellungen.pflanze(this),
+            id = id, zeit = id, pflanze = pflanze,
             n = e.n, klar = e.anzahl(Klasse.KLAR), milchig = e.anzahl(Klasse.MILCHIG),
-            bernstein = e.anzahl(Klasse.BERNSTEIN), bild = f.absolutePath,
-            notiz = notiz.text.toString().trim(),
+            bernstein = e.anzahl(Klasse.BERNSTEIN), bild = markiertUri.toString(),
+            notiz = notiz.text.toString().trim(), typ = "messung", original = originalUri?.toString() ?: "",
         ))
-        Toast.makeText(this, "Messung gespeichert", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Gespeichert in Bilder/${Bildablage.HAUPTORDNER}/${Bildablage.ordnerName(pflanze)}", Toast.LENGTH_LONG).show()
         finish()
     }
 
