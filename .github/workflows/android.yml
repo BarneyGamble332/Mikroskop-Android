@@ -30,7 +30,7 @@ jobs:
           ok=0
           for i in 1 2 3; do
             if gradle assembleDebug --no-daemon --stacktrace; then ok=1; break; fi
-            echo "Versuch $i fehlgeschlagen, neuer Versuch in 30 s"; sleep 30
+            echo "Versuch $i fehlgeschlagen, neuer Versuch in 60 s"; sleep 60
           done
           [ "$ok" = 1 ]
 
