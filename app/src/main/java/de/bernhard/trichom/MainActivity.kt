@@ -22,6 +22,13 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
+import android.hardware.usb.UsbManager
+import android.os.Build
+import android.widget.ImageView
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.hardware.camera2.CameraManager
@@ -61,6 +68,10 @@ class MainActivity : AppCompatActivity() {
     private var flaecheBereit = false
     private var externe: ExterneKamera? = null
     private var externeAktiv = false
+    private var superKamera: SuperKamera? = null
+    @Volatile private var superAktiv = false
+    @Volatile private var letztesBmp: Bitmap? = null
+    private lateinit var bildanzeige: ImageView
     private var kameraHandler: Handler? = null
     private var kameraThread: HandlerThread? = null
 
@@ -87,6 +98,8 @@ class MainActivity : AppCompatActivity() {
         status = findViewById(R.id.status)
         hinweis = findViewById(R.id.hinweis)
         liveSchalter = findViewById(R.id.live)
+        bildanzeige = findViewById(R.id.bildanzeige)
+        ContextCompat.registerReceiver(this, usbErlaubnis, IntentFilter(AKTION_USB_ERLAUBNIS), ContextCompat.RECEIVER_NOT_EXPORTED)
 
         vorschau.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(h: SurfaceHolder) {
@@ -127,7 +140,9 @@ class MainActivity : AppCompatActivity() {
         if (kamera == null) {
             kamera = CameraHelper().apply { setStateCallback(zustand) }
         }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+        if (versucheSuper()) {
+            // Supercamera-Protokoll braucht keine Kamera-Berechtigung
+        } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             if (!versucheExterne()) verbindeErstesGeraet()
         } else {
             kameraRecht.launch(Manifest.permission.CAMERA)
@@ -142,6 +157,7 @@ class MainActivity : AppCompatActivity() {
         analyse.removeCallbacksAndMessages(null)
         (getSystemService(CAMERA_SERVICE) as CameraManager).unregisterAvailabilityCallback(verfuegbar)
         externe?.schliesse(); externe = null; externeAktiv = false
+        superKamera?.stoppe(); superKamera = null; superAktiv = false
         kameraThread?.quitSafely(); kameraThread = null; kameraHandler = null
         kamera?.release()
         kamera = null
@@ -152,7 +168,72 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        runCatching { unregisterReceiver(usbErlaubnis) }
         analyseThread.quitSafely()
+    }
+
+    // ------------------------------------------------------------ Weg C: Supercamera-Protokoll (Anesok u. a.)
+    private val AKTION_USB_ERLAUBNIS = "de.bernhard.trichom.USB_ERLAUBNIS"
+
+    private val usbErlaubnis = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val ok = i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+            Diagnose.log("USB-Erlaubnis: ${if (ok) "erteilt" else "abgelehnt"}")
+            if (ok) versucheSuper() else status.text = "USB-Zugriff wurde nicht erlaubt. Mikroskop neu einstecken."
+        }
+    }
+
+    /** Startet den Supercamera-Treiber, falls so ein Gerät steckt. true = wird verwendet. */
+    private fun versucheSuper(): Boolean {
+        if (superAktiv) return true
+        val um = getSystemService(USB_SERVICE) as UsbManager
+        val d = um.deviceList.values.firstOrNull { SuperKamera.istSuperKamera(it) } ?: return false
+        if (!um.hasPermission(d)) {
+            val pi = PendingIntent.getBroadcast(this, 0,
+                Intent(AKTION_USB_ERLAUBNIS).setPackage(packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0))
+            Diagnose.log("Frage USB-Erlaubnis für Supercamera an")
+            um.requestPermission(d, pi)
+            status.text = "Bitte USB-Zugriff erlauben …"
+            return true
+        }
+        superAktiv = true
+        kamera?.closeCamera()
+        Diagnose.log("Starte Supercamera-Treiber für %04x:%04x".format(d.vendorId, d.productId))
+        status.text = "Verbinde mit Mikroskop …"
+        val sk = SuperKamera(um, d,
+            beiBild = { bmp ->
+                letztesBmp = bmp
+                bildB = bmp.width; bildH = bmp.height
+                bildZeit = SystemClock.elapsedRealtime()
+                runOnUiThread {
+                    if (superAktiv) {
+                        rahmen.setzeVerhaeltnis(bmp.width, bmp.height)
+                        bildanzeige.setImageBitmap(bmp)
+                    }
+                }
+            },
+            beiKnopf = { runOnUiThread { Diagnose.log("Knopf am Mikroskop"); messen() } },
+            beiZustand = { text, ok ->
+                runOnUiThread {
+                    verbunden = ok
+                    if (ok) {
+                        hinweis.visibility = View.GONE
+                        bildanzeige.visibility = View.VISIBLE
+                        vorschau.visibility = View.INVISIBLE
+                        status.text = "Mikroskop verbunden · $text"
+                    } else {
+                        superAktiv = false; superKamera = null
+                        bildanzeige.visibility = View.GONE
+                        vorschau.visibility = View.VISIBLE
+                        verbindungWeg()
+                        status.text = "Mikroskop: $text (Tippen für Diagnose)"
+                    }
+                }
+            })
+        superKamera = sk
+        sk.starte()
+        return true
     }
 
     // ------------------------------------------------------------ Weg B: Android-Kameraschnittstelle
@@ -219,16 +300,21 @@ class MainActivity : AppCompatActivity() {
             }
             .setNeutralButton("Neu verbinden") { _, _ ->
                 uvcVersuch = 0
-                if (!versucheExterne()) { kamera?.closeCamera(); verbindeErstesGeraet() }
+                if (superKamera != null) {
+                    superKamera?.stoppe(); superKamera = null; superAktiv = false
+                    status.text = "Verbinde neu …"
+                    status.postDelayed({ versucheSuper() }, 1500)   // alter Lesevorgang endet nach max. 1 s
+                } else if (!versucheExterne()) { kamera?.closeCamera(); verbindeErstesGeraet() }
             }
             .setNegativeButton("Schließen", null).show()
     }
 
     // ------------------------------------------------------------ Weg A: UVC-Bibliothek
     private fun verbindeErstesGeraet() {
-        if (externeAktiv) return
+        if (externeAktiv || superAktiv) return
+        if (versucheSuper()) return
         val k = kamera ?: return
-        val liste = k.deviceList
+        val liste = k.deviceList?.filterNot { SuperKamera.istSuperKamera(it) }
         if (!liste.isNullOrEmpty() && !verbunden) k.selectDevice(liste[0])
     }
 
@@ -236,13 +322,14 @@ class MainActivity : AppCompatActivity() {
     private val zustand = object : ICameraHelper.StateCallback {
         override fun onAttach(device: UsbDevice) {
             Diagnose.log("USB angeschlossen: %04x:%04x %s".format(device.vendorId, device.productId, device.productName ?: ""))
-            if (externeAktiv) return
+            if (SuperKamera.istSuperKamera(device)) { runOnUiThread { versucheSuper() }; return }
+            if (externeAktiv || superAktiv) return
             if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
                 kamera?.selectDevice(device)
         }
 
         override fun onDeviceOpen(device: UsbDevice, isFirstOpen: Boolean) {
-            if (externeAktiv) return
+            if (externeAktiv || superAktiv || SuperKamera.istSuperKamera(device)) return
             oeffneUvc()
         }
 
@@ -300,6 +387,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun onError(device: UsbDevice, e: CameraException) {
+            if (superAktiv || SuperKamera.istSuperKamera(device)) return
             val grund = listOfNotNull(e.message, e.cause?.message).joinToString(" / ")
             Diagnose.log("UVC-Fehler (Versuch ${uvcVersuch + 1}, Code ${e.code}): $grund")
             uvcVersuch++
@@ -369,6 +457,13 @@ class MainActivity : AppCompatActivity() {
 
     /** Kopie des letzten Kamerabilds als RGB-Mat (oder null). */
     private fun aktuellesBild(): Mat? {
+        if (superAktiv) {
+            val b = letztesBmp ?: return null
+            val rgba = Mat(); Utils.bitmapToMat(b, rgba)
+            val rgb = Mat(); Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB)
+            rgba.release()
+            return rgb
+        }
         val w = bildB; val h = bildH
         if (w == 0 || h == 0) return null
         val yuv: Mat

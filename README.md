@@ -30,4 +30,4 @@ Vergrößerung, gleiches neutralweißes Licht, Blütenkelche statt Blätter mess
 `trichom_zaehler.py` = Desktop-Auswertung von Bildern).
 
 ## Technik
-Kotlin, Android 8+ · [UVCAndroid](https://github.com/shiyinghan/UVCAndroid) für USB-Kameras · OpenCV 4.10.
+Kotlin, Android 8+ · eigener Treiber für „Geek szitman supercamera“-Mikroskope (Anesok u. a., nach [hbens/geek-szitman-supercamera](https://github.com/hbens/geek-szitman-supercamera), CC0) · [UVCAndroid](https://github.com/shiyinghan/UVCAndroid) für USB-Kameras · OpenCV 4.10.

@@ -3,4 +3,8 @@
     <!-- USB-Videoklasse (UVC) = 14 -->
     <usb-device class="14" />
     <usb-device class="239" subclass="2" />
+    <!-- "Geek szitman supercamera" (Anesok u. a.), kein UVC -->
+    <usb-device vendor-id="809" product-id="8226" />
+    <usb-device vendor-id="11491" product-id="14376" />
+    <usb-device vendor-id="13057" product-id="8193" />
 </resources>
