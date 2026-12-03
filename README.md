@@ -1,0 +1,33 @@
+# TrichomScope
+
+Android-App, die mit einem USB-Mikroskop (UVC, z. B. Anesok per USB-C) Trichomköpfe live erkennt,
+zählt und nach Reifegrad einstuft: **klar**, **milchig**, **bernstein**.
+
+## Installieren
+Unter **Releases → apk-latest** die Datei `TrichomScope.apk` aufs Handy laden und öffnen
+(einmalig „Installation aus dieser Quelle erlauben“ bestätigen). Jeder Push auf `main` baut automatisch neu.
+
+## Benutzung
+1. Mikroskop per USB-C anschließen und einschalten → App öffnet sich bzw. fragt nach USB-Zugriff.
+2. Oben die **Pflanze** wählen oder anlegen.
+3. Live-Bild scharf stellen (unscharfe Bereiche werden abgedunkelt und nicht gezählt).
+4. **MESSEN** → Auswertung in voller Auflösung → mit Notiz **Speichern**.
+5. **Verlauf**: Diagramm der Anteile über die Zeit, Liste aller Messungen, CSV-Export.
+6. **Bild laden**: wertet ein vorhandenes Foto aus (z. B. aus der Anesok-App, falls USB nicht klappt).
+
+Kreisfarben: blau = klar · weiß = milchig · orange = bernstein.
+
+## Wie die Erkennung arbeitet
+1. Schärfemaske (lokale Laplace-Energie) – nur scharfe Bereiche zählen.
+2. White-Top-Hat auf der Helligkeit → helle, kleine Strukturen; Distanztransformation trennt sich berührende Köpfe.
+3. Formprüfung (Rundheit, Achsenverhältnis) verwirft Blütenhaare, Stiele, Härchen.
+4. Farbe im Lab-Raum (Glanzpunkte ausgeblendet): warmer Farbton → bernstein; hell, opak, farbarm → milchig; sonst klar.
+
+Die Schwellen sind Startwerte und lassen sich unter ⚙ einstellen. Für vergleichbare Messreihen: gleiche
+Vergrößerung, gleiches neutralweißes Licht, Blütenkelche statt Blätter messen, mehrere Stellen pro Pflanze.
+
+`werkzeuge/` enthält die Python-Referenz (`proto_cv.py` = gleicher Algorithmus wie die App,
+`trichom_zaehler.py` = Desktop-Auswertung von Bildern).
+
+## Technik
+Kotlin, Android 8+ · [UVCAndroid](https://github.com/shiyinghan/UVCAndroid) für USB-Kameras · OpenCV 4.10.

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="hintergrund">#0F1410</color>
+    <color name="flaeche">#1A221B</color>
+    <color name="akzent">#8BC34A</color>
+    <color name="text">#E8F0E4</color>
+    <color name="text2">#9DB09A</color>
+    <color name="klar">#00C8FF</color>
+    <color name="milchig">#FFFFFF</color>
+    <color name="bernstein">#FF8C00</color>
+    <color name="icon_hg">#16301A</color>
+
+    <style name="Theme.Trichom" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">@color/akzent</item>
+        <item name="colorPrimaryDark">@color/hintergrund</item>
+        <item name="colorAccent">@color/akzent</item>
+        <item name="android:windowBackground">@color/hintergrund</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/text2</item>
+        <item name="android:statusBarColor">@color/hintergrund</item>
+        <item name="android:navigationBarColor">@color/hintergrund</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="Wert">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+</resources>

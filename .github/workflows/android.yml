@@ -1,0 +1,44 @@
+name: Android-App bauen
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: APK bauen
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          ok=0
+          for i in 1 2 3; do
+            if gradle assembleDebug --no-daemon --stacktrace; then ok=1; break; fi
+            echo "Versuch $i fehlgeschlagen, neuer Versuch in 30 s"; sleep 30
+          done
+          [ "$ok" = 1 ]
+
+      - name: APK als Download bereitstellen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk TrichomScope.apk
+          gh release delete apk-latest --yes --cleanup-tag || true
+          gh release create apk-latest TrichomScope.apk --title "TrichomScope (Android)" \
+            --notes "Neueste Android-App (Build ${{ github.run_number }}). Datei TrichomScope.apk laden und installieren."

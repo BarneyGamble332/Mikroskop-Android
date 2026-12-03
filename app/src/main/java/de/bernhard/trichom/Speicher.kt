@@ -1,0 +1,157 @@
+package de.bernhard.trichom
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Einstellungen der Erkennung + zuletzt gewählte Pflanze. */
+object Einstellungen {
+    private const val NAME = "einstellungen"
+
+    fun lade(ctx: Context): Parameter {
+        val sp = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+        val d = Parameter()
+        return d.copy(
+            kopfGroesse = sp.getFloat("kopfGroesse", d.kopfGroesse),
+            schwelle = sp.getFloat("schwelle", d.schwelle),
+            schaerfe = sp.getFloat("schaerfe", d.schaerfe),
+            minRund = sp.getFloat("minRund", d.minRund),
+            milchL = sp.getFloat("milchL", d.milchL),
+            milchKontrast = sp.getFloat("milchKontrast", d.milchKontrast),
+            amberB = sp.getFloat("amberB", d.amberB),
+            schaerfeFilter = sp.getBoolean("schaerfeFilter", d.schaerfeFilter),
+        )
+    }
+
+    fun speichere(ctx: Context, p: Parameter) {
+        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit()
+            .putFloat("kopfGroesse", p.kopfGroesse)
+            .putFloat("schwelle", p.schwelle)
+            .putFloat("schaerfe", p.schaerfe)
+            .putFloat("minRund", p.minRund)
+            .putFloat("milchL", p.milchL)
+            .putFloat("milchKontrast", p.milchKontrast)
+            .putFloat("amberB", p.amberB)
+            .putBoolean("schaerfeFilter", p.schaerfeFilter)
+            .apply()
+    }
+
+    fun zuruecksetzen(ctx: Context) =
+        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().clear().apply()
+
+    fun pflanze(ctx: Context): String =
+        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getString("pflanze", "Pflanze 1") ?: "Pflanze 1"
+
+    fun setzePflanze(ctx: Context, name: String) =
+        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putString("pflanze", name).apply()
+}
+
+data class Messung(
+    val id: Long, val zeit: Long, val pflanze: String,
+    val n: Int, val klar: Int, val milchig: Int, val bernstein: Int,
+    val bild: String, val notiz: String = "",
+) {
+    fun prozent(x: Int) = if (n == 0) 0f else 100f * x / n
+
+    fun json() = JSONObject().apply {
+        put("id", id); put("zeit", zeit); put("pflanze", pflanze)
+        put("n", n); put("klar", klar); put("milchig", milchig); put("bernstein", bernstein)
+        put("bild", bild); put("notiz", notiz)
+    }
+
+    companion object {
+        fun aus(o: JSONObject) = Messung(
+            o.getLong("id"), o.getLong("zeit"), o.getString("pflanze"),
+            o.getInt("n"), o.getInt("klar"), o.getInt("milchig"), o.getInt("bernstein"),
+            o.optString("bild"), o.optString("notiz"),
+        )
+    }
+}
+
+/** Messungen als JSON-Zeilen in den App-Dateien, Bilder im Ordner bilder/. */
+object Messungen {
+    private fun datei(ctx: Context) = File(ctx.filesDir, "messungen.jsonl")
+    fun bilderOrdner(ctx: Context) = File(ctx.filesDir, "bilder").apply { mkdirs() }
+
+    fun alle(ctx: Context): List<Messung> {
+        val f = datei(ctx)
+        if (!f.exists()) return emptyList()
+        return f.readLines().mapNotNull { z ->
+            runCatching { Messung.aus(JSONObject(z)) }.getOrNull()
+        }.sortedBy { it.zeit }
+    }
+
+    fun pflanzen(ctx: Context): List<String> = alle(ctx).map { it.pflanze }.distinct()
+
+    fun neu(ctx: Context, m: Messung) = datei(ctx).appendText(m.json().toString() + "\n")
+
+    fun loesche(ctx: Context, id: Long) {
+        val rest = alle(ctx).filter { m ->
+            if (m.id == id) { runCatching { File(m.bild).delete() }; false } else true
+        }
+        datei(ctx).writeText(rest.joinToString("") { it.json().toString() + "\n" })
+    }
+
+    fun alsCsv(ctx: Context): File {
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.GERMANY)
+        val f = File(ctx.cacheDir, "trichom_messungen.csv")
+        f.writeText("zeit;pflanze;koepfe;klar;milchig;bernstein;klar_proz;milchig_proz;bernstein_proz;notiz\n")
+        for (m in alle(ctx)) {
+            f.appendText(listOf(
+                fmt.format(Date(m.zeit)), m.pflanze, m.n, m.klar, m.milchig, m.bernstein,
+                "%.1f".format(Locale.GERMANY, m.prozent(m.klar)),
+                "%.1f".format(Locale.GERMANY, m.prozent(m.milchig)),
+                "%.1f".format(Locale.GERMANY, m.prozent(m.bernstein)),
+                m.notiz.replace(";", ","),
+            ).joinToString(";") + "\n")
+        }
+        return f
+    }
+}
+
+object Zeichnen {
+    fun farbe(k: Klasse) = when (k) {
+        Klasse.KLAR -> Color.rgb(0, 200, 255)
+        Klasse.MILCHIG -> Color.WHITE
+        Klasse.BERNSTEIN -> Color.rgb(255, 140, 0)
+    }
+
+    /** Bild mit eingezeichneten Köpfen und Legende. */
+    fun markiert(quelle: Bitmap, e: Ergebnis): Bitmap {
+        val bmp = quelle.copy(Bitmap.Config.ARGB_8888, true)
+        val c = Canvas(bmp)
+        val dicke = (bmp.width / 600f).coerceAtLeast(2f)
+        // unscharfe Bereiche abdunkeln
+        e.maske?.let { m ->
+            val p = Paint().apply { color = Color.argb(140, 0, 0, 0) }
+            val fx = bmp.width.toFloat() / e.maskeBreite; val fy = bmp.height.toFloat() / e.maskeHoehe
+            for (y in 0 until e.maskeHoehe) for (x in 0 until e.maskeBreite)
+                if (m[y * e.maskeBreite + x].toInt() == 0) c.drawRect(x * fx, y * fy, (x + 1) * fx, (y + 1) * fy, p)
+        }
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dicke }
+        for (k in e.koepfe) {
+            p.color = farbe(k.klasse)
+            c.drawCircle(k.x, k.y, k.r.coerceAtLeast(3f), p)
+        }
+        // Legende
+        val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = bmp.width / 32f; isFakeBoldText = true }
+        val zeilen = listOf(
+            "Köpfe: ${e.n}" to Color.WHITE,
+            "klar: ${e.anzahl(Klasse.KLAR)} (%.0f %%)".format(e.prozent(Klasse.KLAR)) to farbe(Klasse.KLAR),
+            "milchig: ${e.anzahl(Klasse.MILCHIG)} (%.0f %%)".format(e.prozent(Klasse.MILCHIG)) to farbe(Klasse.MILCHIG),
+            "bernstein: ${e.anzahl(Klasse.BERNSTEIN)} (%.0f %%)".format(e.prozent(Klasse.BERNSTEIN)) to farbe(Klasse.BERNSTEIN),
+        )
+        val zh = t.textSize * 1.25f
+        c.drawRect(0f, 0f, t.textSize * 11f, zh * zeilen.size + t.textSize * 0.6f,
+            Paint().apply { color = Color.argb(170, 0, 0, 0) })
+        zeilen.forEachIndexed { i, (s, f) -> t.color = f; c.drawText(s, t.textSize * 0.5f, zh * (i + 1), t) }
+        return bmp
+    }
+}

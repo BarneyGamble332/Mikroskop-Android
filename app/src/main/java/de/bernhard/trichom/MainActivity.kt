@@ -1,0 +1,328 @@
+package de.bernhard.trichom
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.hardware.usb.UsbDevice
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.SystemClock
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
+import androidx.core.content.ContextCompat
+import com.herohan.uvcapp.CameraHelper
+import com.herohan.uvcapp.ICameraHelper
+import com.serenegiant.usb.Size
+import com.serenegiant.usb.UVCCamera
+import com.serenegiant.usb.UVCParam
+import org.opencv.android.OpenCVLoader
+import org.opencv.android.Utils
+import org.opencv.core.CvType
+import org.opencv.core.Mat
+import org.opencv.imgproc.Imgproc
+import java.io.File
+import java.io.FileOutputStream
+
+class MainActivity : AppCompatActivity() {
+
+    private var kamera: ICameraHelper? = null
+    private lateinit var vorschau: SurfaceView
+    private lateinit var rahmen: SeitenRahmen
+    private lateinit var overlay: KopfOverlay
+    private lateinit var status: TextView
+    private lateinit var hinweis: TextView
+    private lateinit var liveSchalter: SwitchCompat
+
+    // letztes Kamerabild (NV21)
+    private val sperre = Any()
+    private var bild: ByteArray? = null
+    @Volatile private var bildB = 0
+    @Volatile private var bildH = 0
+    @Volatile private var bildZeit = 0L
+    @Volatile private var verbunden = false
+    private var groesseGewaehlt = false
+
+    private lateinit var analyseThread: HandlerThread
+    private lateinit var analyse: Handler
+    @Volatile private var laeuft = false
+
+    private val bildWahl = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) oeffneBild(uri)
+    }
+    private val kameraRecht = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) verbindeErstesGeraet()
+        else status.text = "Ohne Kamera-Berechtigung kann Android die USB-Kamera nicht freigeben."
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        OpenCVLoader.initLocal()
+        setContentView(R.layout.activity_main)
+
+        vorschau = findViewById(R.id.vorschau)
+        rahmen = findViewById(R.id.rahmen)
+        overlay = findViewById(R.id.overlay)
+        status = findViewById(R.id.status)
+        hinweis = findViewById(R.id.hinweis)
+        liveSchalter = findViewById(R.id.live)
+
+        vorschau.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(h: SurfaceHolder) { kamera?.addSurface(h.surface, false) }
+            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) {}
+            override fun surfaceDestroyed(h: SurfaceHolder) { kamera?.removeSurface(h.surface) }
+        })
+
+        findViewById<Button>(R.id.messen).setOnClickListener { messen() }
+        findViewById<Button>(R.id.laden).setOnClickListener { bildWahl.launch("image/*") }
+        findViewById<Button>(R.id.verlauf).setOnClickListener { startActivity(Intent(this, VerlaufActivity::class.java)) }
+        findViewById<TextView>(R.id.einstellungen).setOnClickListener { startActivity(Intent(this, EinstellungenActivity::class.java)) }
+        findViewById<TextView>(R.id.pflanze).setOnClickListener { waehlePflanze() }
+        liveSchalter.setOnCheckedChangeListener { _, an -> if (!an) { overlay.zeige(null); zeigeWerte(null) } }
+
+        analyseThread = HandlerThread("analyse").apply { start() }
+        analyse = Handler(analyseThread.looper)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        findViewById<TextView>(R.id.pflanze).text = Einstellungen.pflanze(this) + " ▾"
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (kamera == null) {
+            kamera = CameraHelper().apply { setStateCallback(zustand) }
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            verbindeErstesGeraet()
+        } else {
+            kameraRecht.launch(Manifest.permission.CAMERA)
+        }
+        laeuft = true
+        analyse.post(liveSchleife)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        laeuft = false
+        analyse.removeCallbacksAndMessages(null)
+        kamera?.release()
+        kamera = null
+        verbunden = false
+        groesseGewaehlt = false
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        analyseThread.quitSafely()
+    }
+
+    private fun verbindeErstesGeraet() {
+        val k = kamera ?: return
+        val liste = k.deviceList
+        if (!liste.isNullOrEmpty() && !verbunden) k.selectDevice(liste[0])
+    }
+
+    // ------------------------------------------------------------ Kamera-Ereignisse
+    private val zustand = object : ICameraHelper.StateCallback {
+        override fun onAttach(device: UsbDevice) {
+            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+                kamera?.selectDevice(device)
+        }
+
+        override fun onDeviceOpen(device: UsbDevice, isFirstOpen: Boolean) {
+            val p = UVCParam()
+            p.setQuirks(UVCCamera.UVC_QUIRK_FIX_BANDWIDTH)
+            kamera?.openCamera(p)
+        }
+
+        override fun onCameraOpen(device: UsbDevice) {
+            val k = kamera ?: return
+            k.startPreview()
+            // größte Auflösung bis Full HD wählen (einmal pro Verbindung)
+            if (!groesseGewaehlt) {
+                groesseGewaehlt = true
+                val beste = runCatching { k.supportedSizeList }.getOrNull()
+                    ?.filter { it.width <= 1920 && it.height <= 1080 }
+                    ?.maxByOrNull { it.width * it.height }
+                val jetzt = k.previewSize
+                if (beste != null && jetzt != null && beste.width * beste.height > jetzt.width * jetzt.height) {
+                    runCatching { k.setPreviewSize(beste) }
+                }
+            }
+            k.previewSize?.let { s -> bildB = s.width; bildH = s.height; rahmen.setzeVerhaeltnis(s.width, s.height) }
+            k.addSurface(vorschau.holder.surface, false)
+            k.setFrameCallback({ frame ->
+                val n = frame.remaining()
+                synchronized(sperre) {
+                    var puffer = bild
+                    if (puffer == null || puffer.size != n) { puffer = ByteArray(n); bild = puffer }
+                    frame.get(puffer, 0, n)
+                }
+                if (bildB * bildH * 3 / 2 != n) {
+                    kamera?.previewSize?.let { s ->
+                        bildB = s.width; bildH = s.height
+                        runOnUiThread { rahmen.setzeVerhaeltnis(s.width, s.height) }
+                    }
+                }
+                bildZeit = SystemClock.elapsedRealtime()
+            }, UVCCamera.PIXEL_FORMAT_NV21)
+            verbunden = true
+            runOnUiThread {
+                hinweis.visibility = View.GONE
+                status.text = "Mikroskop verbunden · ${bildB}×${bildH}"
+            }
+        }
+
+        override fun onCameraClose(device: UsbDevice) {
+            kamera?.removeSurface(vorschau.holder.surface)
+            verbunden = false
+            runOnUiThread { verbindungWeg() }
+        }
+
+        override fun onDeviceClose(device: UsbDevice) {}
+
+        override fun onDetach(device: UsbDevice) {
+            verbunden = false
+            groesseGewaehlt = false
+            runOnUiThread { verbindungWeg() }
+        }
+
+        override fun onCancel(device: UsbDevice) {
+            runOnUiThread { status.text = "USB-Zugriff wurde nicht erlaubt. Mikroskop neu einstecken." }
+        }
+    }
+
+    private fun verbindungWeg() {
+        hinweis.visibility = View.VISIBLE
+        status.text = "Kein Mikroskop verbunden"
+        overlay.zeige(null)
+        zeigeWerte(null)
+    }
+
+    // ------------------------------------------------------------ Live-Erkennung
+    private val liveSchleife = object : Runnable {
+        override fun run() {
+            if (!laeuft) return
+            val start = SystemClock.elapsedRealtime()
+            if (verbunden && liveSchalter.isChecked && start - bildZeit < 2000) {
+                val rgb = aktuellesBild()
+                if (rgb != null) {
+                    val p = Einstellungen.lade(this@MainActivity).copy(maxKante = 800)
+                    val e = runCatching { Detector.analysiere(rgb, p, mitMaske = true) }.getOrNull()
+                    rgb.release()
+                    if (e != null) runOnUiThread {
+                        if (liveSchalter.isChecked) { overlay.zeige(e); zeigeWerte(e) }
+                        status.text = "Mikroskop verbunden · ${bildB}×${bildH} · scharf: %.0f %% des Bildes"
+                            .format(e.scharfAnteil * 100)
+                    }
+                }
+            }
+            val dauer = SystemClock.elapsedRealtime() - start
+            analyse.postDelayed(this, maxOf(150L, 600L - dauer))
+        }
+    }
+
+    /** Kopie des letzten Kamerabilds als RGB-Mat (oder null). */
+    private fun aktuellesBild(): Mat? {
+        val w = bildB; val h = bildH
+        if (w == 0 || h == 0) return null
+        val yuv: Mat
+        synchronized(sperre) {
+            val b = bild ?: return null
+            if (b.size != w * h * 3 / 2) return null
+            yuv = Mat(h * 3 / 2, w, CvType.CV_8UC1)
+            yuv.put(0, 0, b)
+        }
+        val rgb = Mat()
+        Imgproc.cvtColor(yuv, rgb, Imgproc.COLOR_YUV2RGB_NV21)
+        yuv.release()
+        return rgb
+    }
+
+    private fun zeigeWerte(e: Ergebnis?) {
+        fun t(id: Int, name: String, k: Klasse?) {
+            val wert = when {
+                e == null -> "–"
+                k == null -> e.n.toString()
+                else -> "%.0f %%".format(e.prozent(k))
+            }
+            findViewById<TextView>(id).text = "$name\n$wert"
+        }
+        t(R.id.w_klar, "klar", Klasse.KLAR)
+        t(R.id.w_milchig, "milchig", Klasse.MILCHIG)
+        t(R.id.w_bernstein, "bernstein", Klasse.BERNSTEIN)
+        t(R.id.w_n, "Köpfe", null)
+    }
+
+    // ------------------------------------------------------------ Messen / Laden
+    private fun messen() {
+        if (!verbunden) {
+            Toast.makeText(this, "Kein Mikroskop verbunden – du kannst ein Bild laden.", Toast.LENGTH_LONG).show()
+            return
+        }
+        analyse.post {
+            val rgb = aktuellesBild()
+            if (rgb == null) {
+                runOnUiThread { Toast.makeText(this, "Noch kein Kamerabild", Toast.LENGTH_SHORT).show() }
+                return@post
+            }
+            val bmp = Bitmap.createBitmap(rgb.cols(), rgb.rows(), Bitmap.Config.ARGB_8888)
+            val rgba = Mat(); Imgproc.cvtColor(rgb, rgba, Imgproc.COLOR_RGB2RGBA)
+            Utils.matToBitmap(rgba, bmp)
+            rgb.release(); rgba.release()
+            val f = File(cacheDir, "aufnahme.jpg")
+            FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+            bmp.recycle()
+            runOnUiThread {
+                startActivity(Intent(this, ErgebnisActivity::class.java).putExtra(ErgebnisActivity.PFAD, f.absolutePath))
+            }
+        }
+    }
+
+    private fun oeffneBild(uri: Uri) {
+        val f = File(cacheDir, "geladen.jpg")
+        runCatching {
+            contentResolver.openInputStream(uri)!!.use { ein -> FileOutputStream(f).use { ein.copyTo(it) } }
+        }.onFailure {
+            Toast.makeText(this, "Bild konnte nicht gelesen werden", Toast.LENGTH_SHORT).show(); return
+        }
+        startActivity(Intent(this, ErgebnisActivity::class.java).putExtra(ErgebnisActivity.PFAD, f.absolutePath))
+    }
+
+    private fun waehlePflanze() {
+        val vorhanden = (Messungen.pflanzen(this) + Einstellungen.pflanze(this)).distinct()
+        val eintraege = (vorhanden + "＋ Neue Pflanze …").toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Pflanze wählen")
+            .setItems(eintraege) { _, i ->
+                if (i < vorhanden.size) setzePflanze(vorhanden[i])
+                else {
+                    val feld = EditText(this).apply { hint = "Name, z. B. Sorte oder Nummer" }
+                    AlertDialog.Builder(this).setTitle("Neue Pflanze").setView(feld)
+                        .setPositiveButton("OK") { _, _ ->
+                            val n = feld.text.toString().trim()
+                            if (n.isNotEmpty()) setzePflanze(n)
+                        }
+                        .setNegativeButton("Abbrechen", null).show()
+                }
+            }.show()
+    }
+
+    private fun setzePflanze(n: String) {
+        Einstellungen.setzePflanze(this, n)
+        findViewById<TextView>(R.id.pflanze).text = "$n ▾"
+    }
+}

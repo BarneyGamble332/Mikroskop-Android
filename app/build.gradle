@@ -1,0 +1,52 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+def buildNr = (System.getenv("RUN_NUMBER") ?: "1").toInteger()
+
+android {
+    namespace 'de.bernhard.trichom'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'de.bernhard.trichom'
+        minSdk 26
+        targetSdk 34
+        versionCode buildNr
+        versionName "0.1.$buildNr"
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+    }
+
+    // Fester Schlüssel, damit neue Versionen sich über alte installieren lassen
+    signingConfigs {
+        fest {
+            storeFile rootProject.file("keystore/signing.p12")
+            storeType "pkcs12"
+            storePassword "android"
+            keyAlias "trichom"
+            keyPassword "android"
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.fest }
+        release { minifyEnabled false; signingConfig signingConfigs.fest }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    packaging { jniLibs { useLegacyPackaging = true } }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.core:core-ktx:1.13.1'
+    implementation 'androidx.activity:activity-ktx:1.9.3'
+    // USB-Kameras (UVC) ohne Root
+    implementation 'com.herohan:UVCAndroid:1.0.13'
+    // Bildverarbeitung
+    implementation 'org.opencv:opencv:4.10.0'
+}

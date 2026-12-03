@@ -1,0 +1,97 @@
+package de.bernhard.trichom
+
+import android.os.Bundle
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
+import androidx.core.content.ContextCompat
+import kotlin.math.roundToInt
+
+/** Regler für die Erkennung. Änderungen gelten sofort (Live-Bild und Ergebnisansicht). */
+class EinstellungenActivity : AppCompatActivity() {
+
+    private var p = Parameter()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        p = Einstellungen.lade(this)
+        aufbauen()
+    }
+
+    private fun aufbauen() {
+        val d = resources.displayMetrics.density
+        val pad = (16 * d).toInt()
+        val inhalt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
+        val text = ContextCompat.getColor(this, R.color.text)
+        val text2 = ContextCompat.getColor(this, R.color.text2)
+
+        inhalt.addView(TextView(this).apply {
+            this.text = "Einstellungen"; textSize = 20f
+            setTextColor(ContextCompat.getColor(this@EinstellungenActivity, R.color.akzent))
+        })
+
+        fun regler(titel: String, erklaerung: String, min: Float, max: Float, wert: Float,
+                   anzeige: (Float) -> String, setzen: (Float) -> Unit) {
+            val kopf = TextView(this).apply { textSize = 16f; setTextColor(text); setPadding(0, pad, 0, 0) }
+            val sb = SeekBar(this).apply { this.max = 100; progress = (((wert - min) / (max - min)) * 100).roundToInt() }
+            fun zeigen(v: Float) { kopf.text = "$titel: ${anzeige(v)}" }
+            zeigen(wert)
+            sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, pr: Int, vomNutzer: Boolean) {
+                    val v = min + (max - min) * pr / 100f
+                    zeigen(v); setzen(v); Einstellungen.speichere(this@EinstellungenActivity, p)
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+            inhalt.addView(kopf)
+            inhalt.addView(TextView(this).apply { this.text = erklaerung; textSize = 13f; setTextColor(text2) })
+            inhalt.addView(sb)
+        }
+
+        regler("Kopfgröße", "Kleinster Kopfradius relativ zur Bildbreite. Höher bei starker Vergrößerung.",
+            1f / 400f, 1f / 40f, p.kopfGroesse, { "1/%.0f".format(1f / it) }) { p = p.copy(kopfGroesse = it) }
+        regler("Empfindlichkeit", "Niedriger = mehr (auch schwache) Köpfe werden erkannt.",
+            0.1f, 0.7f, p.schwelle, { "%.2f".format(it) }) { p = p.copy(schwelle = it) }
+        regler("Rundheit", "Wie rund ein Kopf sein muss. Höher = weniger Härchen/Stiele als Fehltreffer.",
+            0.2f, 0.85f, p.minRund, { "%.2f".format(it) }) { p = p.copy(minRund = it) }
+        regler("Schärfeschwelle", "Nur Bildbereiche mit genug Schärfe werden gezählt.",
+            0.02f, 0.5f, p.schaerfe, { "%.2f".format(it) }) { p = p.copy(schaerfe = it) }
+        regler("Milchig ab Helligkeit", "Helligkeit (L*, 0–100), ab der ein Kopf als milchig gilt.",
+            50f, 95f, p.milchL, { "%.0f".format(it) }) { p = p.copy(milchL = it) }
+        regler("Milchig: Abstand zur Umgebung", "Wie viel heller als der Hintergrund ein milchiger Kopf ist.",
+            0f, 30f, p.milchKontrast, { "%.0f".format(it) }) { p = p.copy(milchKontrast = it) }
+        regler("Bernstein ab Gelbwert", "Gelb-/Orange-Anteil (b*), ab dem ein Kopf als bernstein gilt.",
+            8f, 50f, p.amberB, { "%.0f".format(it) }) { p = p.copy(amberB = it) }
+
+        inhalt.addView(SwitchCompat(this).apply {
+            this.text = "Unscharfe Bereiche ignorieren"; isChecked = p.schaerfeFilter; setTextColor(text)
+            setPadding(0, pad, 0, 0)
+            setOnCheckedChangeListener { _, an -> p = p.copy(schaerfeFilter = an); Einstellungen.speichere(this@EinstellungenActivity, p) }
+        })
+
+        inhalt.addView(Button(this).apply {
+            this.text = "Auf Standardwerte zurücksetzen"
+            setOnClickListener {
+                Einstellungen.zuruecksetzen(this@EinstellungenActivity)
+                p = Einstellungen.lade(this@EinstellungenActivity)
+                aufbauen()
+            }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad })
+
+        inhalt.addView(TextView(this).apply {
+            this.text = "Tipp zum Kalibrieren: Ein Bild mit eindeutig klaren und eindeutig milchigen Köpfen laden, " +
+                "dann die Regler so einstellen, dass die Farben der Kreise stimmen. Für vergleichbare Messreihen " +
+                "danach nichts mehr verändern und immer gleich beleuchten."
+            textSize = 13f; setTextColor(text2); setPadding(0, pad, 0, 0)
+        })
+
+        setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(inhalt) })
+    }
+}

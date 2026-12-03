@@ -1,0 +1,162 @@
+package de.bernhard.trichom
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import org.opencv.android.OpenCVLoader
+import org.opencv.android.Utils
+import org.opencv.core.Mat
+import org.opencv.imgproc.Imgproc
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.concurrent.thread
+import kotlin.math.max
+
+/** Wertet ein Einzelbild aus (Messung oder geladenes Foto) und speichert auf Wunsch. */
+class ErgebnisActivity : AppCompatActivity() {
+
+    companion object {
+        const val PFAD = "pfad"
+        const val NUR_ANSEHEN = "nurAnsehen"
+    }
+
+    private lateinit var bildAnsicht: ImageView
+    private lateinit var werte: TextView
+    private lateinit var laden: ProgressBar
+    private lateinit var notiz: EditText
+    private var quelle: Bitmap? = null
+    private var markiert: Bitmap? = null
+    private var ergebnis: Ergebnis? = null
+    private var parameterStand: Parameter? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        OpenCVLoader.initLocal()
+        val pfad = intent.getStringExtra(PFAD) ?: run { finish(); return }
+        val nurAnsehen = intent.getBooleanExtra(NUR_ANSEHEN, false)
+        val d = resources.displayMetrics.density
+
+        val wurzel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            fitsSystemWindows = true
+            setPadding((12 * d).toInt(), (12 * d).toInt(), (12 * d).toInt(), (12 * d).toInt())
+        }
+        bildAnsicht = ImageView(this).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(0xFF000000.toInt())
+        }
+        laden = ProgressBar(this)
+        werte = TextView(this).apply {
+            textSize = 16f
+            setTextColor(ContextCompat.getColor(this@ErgebnisActivity, R.color.text))
+            setPadding(0, (10 * d).toInt(), 0, (10 * d).toInt())
+        }
+        wurzel.addView(bildAnsicht, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        wurzel.addView(laden, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { gravity = Gravity.CENTER })
+        wurzel.addView(werte)
+
+        if (nurAnsehen) {
+            werte.text = intent.getStringExtra("text") ?: ""
+            laden.visibility = android.view.View.GONE
+            setContentView(wurzel)
+            BitmapFactory.decodeFile(pfad)?.let { bildAnsicht.setImageBitmap(it) }
+            return
+        }
+
+        notiz = EditText(this).apply { hint = "Notiz (optional), z. B. Blütewoche 7, Stelle oben"; textSize = 14f }
+        wurzel.addView(notiz)
+        val knoepfe = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun knopf(t: String, gewicht: Float, f: () -> Unit) = Button(this).apply {
+            text = t; setOnClickListener { f() }
+            knoepfe.addView(this, LinearLayout.LayoutParams(0, WRAP_CONTENT, gewicht))
+        }
+        knopf("Verwerfen", 1f) { finish() }
+        knopf("⚙", 0.5f) { startActivity(Intent(this, EinstellungenActivity::class.java)) }
+        knopf("Speichern", 1.4f) { speichern() }.apply {
+            backgroundTintList = ContextCompat.getColorStateList(this@ErgebnisActivity, R.color.akzent)
+            setTextColor(0xFF0F1410.toInt())
+        }
+        wurzel.addView(knoepfe)
+        setContentView(wurzel)
+
+        quelle = ladeVerkleinert(pfad, 2400)
+        if (quelle == null) { Toast.makeText(this, "Bild nicht lesbar", Toast.LENGTH_SHORT).show(); finish() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (intent.getBooleanExtra(NUR_ANSEHEN, false)) return
+        // (erneut) auswerten, wenn Einstellungen geändert wurden
+        val p = Einstellungen.lade(this).copy(maxKante = 1600)
+        if (p != parameterStand) { parameterStand = p; auswerten(p) }
+    }
+
+    private fun auswerten(p: Parameter) {
+        val q = quelle ?: return
+        laden.visibility = android.view.View.VISIBLE
+        werte.text = "Werte aus …"
+        thread {
+            val rgba = Mat(); Utils.bitmapToMat(q, rgba)
+            val rgb = Mat(); Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB)
+            rgba.release()
+            val e = runCatching { Detector.analysiere(rgb, p, mitMaske = true) }
+            rgb.release()
+            runOnUiThread {
+                laden.visibility = android.view.View.GONE
+                e.onSuccess {
+                    ergebnis = it
+                    markiert = Zeichnen.markiert(q, it)
+                    bildAnsicht.setImageBitmap(markiert)
+                    werte.text = beschreibe(it, Einstellungen.pflanze(this))
+                }.onFailure { werte.text = "Fehler bei der Auswertung: ${it.message}" }
+            }
+        }
+    }
+
+    private fun beschreibe(e: Ergebnis, pflanze: String) = buildString {
+        append("$pflanze · ${e.n} Köpfe im scharfen Bereich (%.0f %% des Bildes)\n".format(e.scharfAnteil * 100))
+        append("klar %.0f %%   ·   milchig %.0f %%   ·   bernstein %.0f %%".format(
+            e.prozent(Klasse.KLAR), e.prozent(Klasse.MILCHIG), e.prozent(Klasse.BERNSTEIN)))
+        if (e.n < 30) append("\n⚠ Wenige Köpfe – für eine verlässliche Aussage mehrere Stellen messen.")
+    }
+
+    private fun speichern() {
+        val e = ergebnis ?: return
+        val m = markiert ?: return
+        val id = System.currentTimeMillis()
+        val f = File(Messungen.bilderOrdner(this), "messung_$id.jpg")
+        FileOutputStream(f).use { m.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        Messungen.neu(this, Messung(
+            id = id, zeit = id, pflanze = Einstellungen.pflanze(this),
+            n = e.n, klar = e.anzahl(Klasse.KLAR), milchig = e.anzahl(Klasse.MILCHIG),
+            bernstein = e.anzahl(Klasse.BERNSTEIN), bild = f.absolutePath,
+            notiz = notiz.text.toString().trim(),
+        ))
+        Toast.makeText(this, "Messung gespeichert", Toast.LENGTH_SHORT).show()
+        finish()
+    }
+
+    private fun ladeVerkleinert(pfad: String, maxKante: Int): Bitmap? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(pfad, o)
+        if (o.outWidth <= 0) return null
+        var stufe = 1
+        while (max(o.outWidth, o.outHeight) / (stufe * 2) >= maxKante) stufe *= 2
+        val o2 = BitmapFactory.Options().apply { inSampleSize = stufe; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        return BitmapFactory.decodeFile(pfad, o2)
+    }
+}
