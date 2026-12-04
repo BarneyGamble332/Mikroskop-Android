@@ -45,7 +45,7 @@ data class Parameter(
     val maxRFaktor: Int = 4,
     val schaerfe: Float = 0.12f,
     val minRund: Float = 0.5f,
-    val schwelle: Float = 0.35f,          // Empfindlichkeit der Kopferkennung (kleiner = mehr Köpfe)
+    val schwelle: Float = 0.3f,           // Empfindlichkeit: Mindeststärke relativ zu den stärksten Köpfen (kleiner = mehr)
     val amberB: Float = 22f, val amberA: Float = -4f, val amberBRel: Float = 8f,
     val milchL: Float = 72f, val milchKontrast: Float = 8f,
     val milchStd: Float = 11f, val milchChroma: Float = 14f,
@@ -89,57 +89,70 @@ object Detector {
             grau.release(); gf.release(); lap.release(); en.release()
         }
 
-        // ---- Top-Hat: kleine helle Strukturen hervorheben
-        val k = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE,
-            Size((4 * maxR + 1).toDouble(), (4 * maxR + 1).toDouble()))
-        val th = Mat(); Imgproc.morphologyEx(L, th, Imgproc.MORPH_TOPHAT, k)
-        val thA = ByteArray(w * h); th.get(0, 0, thA)
-        val thr = p.schwelle * perzentilU8(thA, 0.995f)
-        val bw = Mat(); Imgproc.threshold(th, bw, thr.toDouble(), 255.0, Imgproc.THRESH_BINARY)
-        Imgproc.morphologyEx(bw, bw, Imgproc.MORPH_OPEN,
-            Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(3.0, 3.0)))
-
-        // ---- Distanztransformation: Mittelpunkte, trennt sich berührende Köpfe
-        val dt = Mat(); Imgproc.distanceTransform(bw, dt, Imgproc.DIST_L2, 5)
-        val dil = Mat(); Imgproc.dilate(dt, dil, Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE,
-            Size((2 * minR + 1).toDouble(), (2 * minR + 1).toDouble())))
-        val dtA = FloatArray(w * h); dt.get(0, 0, dtA)
+        // ---- Kopferkennung: runde, helle Flecken über mehrere Größenstufen (Laplacian of Gaussian)
+        // Kanal = hellster Farbkanal, damit auch bernsteinfarbene Köpfe als hell gelten.
+        val kan = ArrayList<Mat>(); Core.split(img, kan)
+        val v8 = Mat(); Core.max(kan[0], kan[1], v8); Core.max(v8, kan[2], v8)
+        kan.forEach { it.release() }
+        val v = Mat(); v8.convertTo(v, CvType.CV_32F, 1.0 / 255.0); v8.release()
+        val f640 = 640.0 / w                         // Größen sind auf 640 px Bildbreite bezogen
+        val stufen = 12
+        val radien = FloatArray(stufen) { i -> (3.0 * Math.pow(40.0 / 3.0, i / (stufen - 1.0)) / f640).toFloat() }
+        val staerke = FloatArray(w * h) { -1f }
+        val stufeIdx = IntArray(w * h)
+        val g = Mat(); val lapl = Mat(); val tmp = FloatArray(w * h)
+        for ((i, r) in radien.withIndex()) {
+            val sig = r / sqrt(2.0)
+            Imgproc.GaussianBlur(v, g, Size(0.0, 0.0), sig)
+            Imgproc.Laplacian(g, lapl, CvType.CV_32F, 3)
+            lapl.get(0, 0, tmp)
+            val fak = (-(sig * sig)).toFloat()
+            for (j in tmp.indices) {
+                val x = fak * tmp[j]
+                if (x > staerke[j]) { staerke[j] = x; stufeIdx[j] = i }
+            }
+        }
+        g.release(); lapl.release(); v.release()
+        val stMat = Mat(h, w, CvType.CV_32F); stMat.put(0, 0, staerke)
+        val dil = Mat()
+        Imgproc.dilate(stMat, dil, Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(5.0, 5.0)))
         val dilA = FloatArray(w * h); dil.get(0, 0, dilA)
-        val unten = 0.6f * minR
-        val kand = ArrayList<FloatArray>()
-        for (i in dtA.indices) {
-            val v = dtA[i]
-            if (v >= unten && v <= maxR && v >= dilA[i]) kand.add(floatArrayOf(v, (i % w).toFloat(), (i / w).toFloat()))
+        stMat.release(); dil.release()
+        val kand = ArrayList<FloatArray>()   // [stärke, x, y, radius]
+        for (j in staerke.indices) {
+            val st = staerke[j]
+            if (st > 0.15f && st >= dilA[j]) kand.add(floatArrayOf(st, (j % w).toFloat(), (j / w).toFloat(), radien[stufeIdx[j]]))
         }
         kand.sortByDescending { it[0] }
-        val behalten = ArrayList<FloatArray>()
+        val alle = ArrayList<FloatArray>()
         for (c in kand) {
             var frei = true
-            for (b in behalten) {
+            for (b in alle) {
                 val dx = c[1] - b[1]; val dy = c[2] - b[2]
-                val g = 0.9f * max(c[0], b[0])
-                if (dx * dx + dy * dy <= g * g) { frei = false; break }
+                val gr = 0.8f * max(c[3], b[3])
+                if (dx * dx + dy * dy <= gr * gr) { frei = false; break }
             }
-            if (frei) behalten.add(c)
+            if (frei) alle.add(c)
+        }
+        // typische Kopfgröße aus den stärksten Treffern (winzige Flecken ausgenommen)
+        val gross = alle.filter { it[3] * f640 >= 4.5 }
+        val behalten = ArrayList<FloatArray>()
+        if (gross.size >= 5) {
+            val top = gross.take(max(8, gross.size / 5))
+            val dom = top.map { it[3] }.sorted()[top.size / 2]
+            val ref = top.map { it[0] }.sorted()[top.size / 2]
+            for (c in alle) if (c[3] >= 0.5f * dom && c[3] <= 1.6f * dom && c[0] >= p.schwelle * ref) behalten.add(c)
         }
 
-        // ---- Zusammenhangskomponenten für die Formprüfung
-        val labels = Mat()
-        Imgproc.connectedComponents(bw, labels, 8, CvType.CV_32S)
-        val labA = IntArray(w * h); labels.get(0, 0, labA)
         val labB = ByteArray(w * h * 3); lab.get(0, 0, labB)
-
         val koepfe = ArrayList<Kopf>()
+        val inv = (1.0 / s).toFloat()
         for (c in behalten) {
-            val x = c[1].toInt(); val y = c[2].toInt(); val rr = c[0] * 1.15f
+            val x = c[1].toInt(); val y = c[2].toInt(); val r = c[3]
             if (!scharf[y * w + x]) continue
-            val id = labA[y * w + x]
-            if (id == 0) continue
-            if (!istRund(labels, id, x, y, rr, w, h, p.minRund)) continue
-            val m = messe(labB, w, h, x, y, rr) ?: continue
+            val m = messe(labB, w, h, x, y, r * 0.9f) ?: continue
             val kl = stufeEin(m, p)
-            val inv = (1.0 / s).toFloat()
-            koepfe.add(Kopf(x * inv, y * inv, rr * inv, kl, m[0], m[1], m[2], m[3], m[4], m[5], m[6]))
+            koepfe.add(Kopf(x * inv, y * inv, r * 1.1f * inv, kl, m[0], m[1], m[2], m[3], m[4], m[5], m[6]))
         }
 
         // ---- verkleinerte Maske für die Anzeige
@@ -152,7 +165,7 @@ object Detector {
                 mb[yy * mw + xx] = if (scharf[(yy * f) * w + xx * f]) 1 else 0
         }
 
-        listOf(img, lab, th, bw, dt, dil, labels, k).forEach { it.release() }
+        listOf(img, lab).forEach { it.release() }
         kanaele.forEach { it.release() }
         return Ergebnis(koepfe, ow, oh, scharfAnteil, mb, mw, mh)
     }

@@ -55,12 +55,8 @@ class EinstellungenActivity : AppCompatActivity() {
             inhalt.addView(sb)
         }
 
-        regler("Kopfgröße", "Kleinster Kopfradius relativ zur Bildbreite. Höher bei starker Vergrößerung.",
-            1f / 400f, 1f / 40f, p.kopfGroesse, { "1/%.0f".format(1f / it) }) { p = p.copy(kopfGroesse = it) }
-        regler("Empfindlichkeit", "Niedriger = mehr (auch schwache) Köpfe werden erkannt.",
+        regler("Empfindlichkeit", "Die Kopfgröße erkennt die App selbst. Niedriger = auch schwächere Köpfe zählen, höher = nur deutliche.",
             0.1f, 0.7f, p.schwelle, { "%.2f".format(it) }) { p = p.copy(schwelle = it) }
-        regler("Rundheit", "Wie rund ein Kopf sein muss. Höher = weniger Härchen/Stiele als Fehltreffer.",
-            0.2f, 0.85f, p.minRund, { "%.2f".format(it) }) { p = p.copy(minRund = it) }
         regler("Schärfeschwelle", "Nur Bildbereiche mit genug Schärfe werden gezählt.",
             0.02f, 0.5f, p.schaerfe, { "%.2f".format(it) }) { p = p.copy(schaerfe = it) }
         regler("Milchig ab Helligkeit", "Helligkeit (L*, 0–100), ab der ein Kopf als milchig gilt.",

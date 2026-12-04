@@ -20,7 +20,7 @@ object Einstellungen {
         val d = Parameter()
         return d.copy(
             kopfGroesse = sp.getFloat("kopfGroesse", d.kopfGroesse),
-            schwelle = sp.getFloat("schwelle", d.schwelle),
+            schwelle = sp.getFloat("empf", d.schwelle),
             schaerfe = sp.getFloat("schaerfe", d.schaerfe),
             minRund = sp.getFloat("minRund", d.minRund),
             milchL = sp.getFloat("milchL", d.milchL),
@@ -33,7 +33,7 @@ object Einstellungen {
     fun speichere(ctx: Context, p: Parameter) {
         ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit()
             .putFloat("kopfGroesse", p.kopfGroesse)
-            .putFloat("schwelle", p.schwelle)
+            .putFloat("empf", p.schwelle)
             .putFloat("schaerfe", p.schaerfe)
             .putFloat("minRund", p.minRund)
             .putFloat("milchL", p.milchL)
@@ -46,7 +46,7 @@ object Einstellungen {
     /** setzt nur die Erkennungsregler zurück (Maßstab, Pflanze usw. bleiben) */
     fun zuruecksetzen(ctx: Context) {
         val e = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit()
-        listOf("kopfGroesse", "schwelle", "schaerfe", "minRund", "milchL", "milchKontrast", "amberB",
+        listOf("kopfGroesse", "schwelle", "empf", "schaerfe", "minRund", "milchL", "milchKontrast", "amberB",
             "schaerfeFilter", "serieZiel", "autoSchaerfe").forEach { e.remove(it) }
         e.apply()
     }
