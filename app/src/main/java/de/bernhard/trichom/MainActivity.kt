@@ -734,7 +734,7 @@ class MainActivity : AppCompatActivity() {
             papierKnopf.text = "■ Papier ${papierListe.size}/$papierZiel"
             messKnopf.text = "AUFNEHMEN\nProbe ${papierListe.size + 1}/$papierZiel"
             messKnopf.textSize = 15f
-            status.text = papierHinweis() + "Probe auflegen, scharf stellen, dann AUFNEHMEN"
+            status.text = papierHinweis() + "Probe auflegen, scharf stellen, AUFNEHMEN – oder „Bild laden“"
         } else {
             papierKnopf.text = "📄 Papier"
             messKnopf.text = "MESSEN"
@@ -786,8 +786,35 @@ class MainActivity : AppCompatActivity() {
                 val b = Bitmap.createBitmap(rgb.cols(), rgb.rows(), Bitmap.Config.ARGB_8888)
                 Utils.matToBitmap(rgba, b); rgb.release(); rgba.release(); b
             }
+            runOnUiThread { zeigeFoto(bmp) }
+        }
+    }
+
+    /** Schritt 1: nur das Foto zeigen – Schärfe prüfen, dann auswerten oder neu aufnehmen. */
+    private fun zeigeFoto(bmp: Bitmap) {
+        val d = resources.displayMetrics.density
+        val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        box.addView(ZoomBild(this).apply { setzeBild(bmp); setBackgroundColor(0xFF000000.toInt()) },
+            android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, (340 * d).toInt()))
+        box.addView(TextView(this).apply {
+            setPadding((16 * d).toInt(), (8 * d).toInt(), (16 * d).toInt(), 0); textSize = 13f
+            text = "Hineinzoomen und prüfen, ob die Trichome scharf sind. ${bmp.width}×${bmp.height} Pixel."
+        })
+        status.text = papierHinweis() + "Foto prüfen"
+        AlertDialog.Builder(this).setTitle("Probe ${papierListe.size + 1}/$papierZiel · Foto prüfen")
+            .setView(box)
+            .setPositiveButton("Auswerten") { _, _ -> papierAuswerten(bmp) }
+            .setNegativeButton("Neues Foto") { _, _ -> zeigePapierZustand() }
+            .setCancelable(false).show()
+    }
+
+    /** Schritt 2: Erkennung auf dem fertigen Foto – ohne Schärfemaske (Schärfe wurde von Hand geprüft). */
+    private fun papierAuswerten(bmp: Bitmap) {
+        status.text = papierHinweis() + "Werte aus …"
+        analyse.post {
             val rgb = alsMat(bmp)
-            val e = runCatching { Detector.analysiere(rgb, Einstellungen.lade(this), mitMaske = true) }.getOrNull()
+            val p = Einstellungen.lade(this).copy(schaerfeFilter = false)
+            val e = runCatching { Detector.analysiere(rgb, p, mitMaske = false) }.getOrNull()
             rgb.release()
             if (e == null) { runOnUiThread { status.text = papierHinweis() + "Auswertung fehlgeschlagen" }; return@post }
             val markiert = Zeichnen.markiert(bmp, e)
@@ -805,7 +832,7 @@ class MainActivity : AppCompatActivity() {
         box.addView(TextView(this).apply {
             setPadding((16 * d).toInt(), (10 * d).toInt(), (16 * d).toInt(), 0); textSize = 15f
             text = buildString {
-                append("${e.n} Köpfe · scharf: %.0f %% des Bildes\n".format(e.scharfAnteil * 100))
+                append("${e.n} Köpfe im ganzen Bild\n")
                 append("klar %.0f %% · milchig %.0f %% · bernstein %.0f %%".format(
                     e.prozent(Klasse.KLAR), e.prozent(Klasse.MILCHIG), e.prozent(Klasse.BERNSTEIN)))
                 if (dichte != null) append("\n%.0f Köpfe/mm²".format(dichte))
@@ -819,7 +846,7 @@ class MainActivity : AppCompatActivity() {
                 vibriere()
                 if (papierListe.size >= papierZiel) beendePapier() else zeigePapierZustand()
             }
-            .setNegativeButton("Wiederholen") { _, _ -> zeigePapierZustand() }
+            .setNegativeButton("Neues Foto") { _, _ -> zeigePapierZustand() }
             .setCancelable(false).show()
     }
 
@@ -863,6 +890,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun oeffneBild(uri: Uri) {
+        if (papierAktiv) {
+            analyse.post {
+                val b = runCatching { Bildablage.lade(this, uri.toString(), 2400) }.getOrNull()
+                runOnUiThread {
+                    if (b == null) Toast.makeText(this, "Bild konnte nicht gelesen werden", Toast.LENGTH_SHORT).show()
+                    else zeigeFoto(b)
+                }
+            }
+            return
+        }
         val f = File(cacheDir, "geladen.jpg")
         runCatching {
             contentResolver.openInputStream(uri)!!.use { ein -> FileOutputStream(f).use { ein.copyTo(it) } }

@@ -40,9 +40,11 @@ genug Köpfen kommt (vibriert), sammelt 8 Bilder (einstellbar) und fasst sie zu 
 landen im Ordner der Pflanze (`Serie_…_1.jpg` usw.).
 
 **📄 Papier-Messung**: Proben (z. B. Blütenstücke) auf Millimeterpapier legen, 📄 Papier antippen, Pflanze und
-Anzahl Proben wählen. Je Probe scharf stellen und AUFNEHMEN (oder Knopf am Mikroskop) – die App nimmt das schärfste
-Bild der letzten 2 s und zeigt es zur Kontrolle (übernehmen/wiederholen). Am Ende Zusammenfassung mit Streuung,
-gespeichert als eine Messung (`Papier_…`). Für Köpfe/mm² einmal mit dem Papier den Maßstab (📏) festlegen.
+Anzahl Proben wählen. Je Probe: scharf stellen, AUFNEHMEN (oder Knopf am Mikroskop; schärfstes Bild der letzten 2 s)
+oder „Bild laden“ (Foto aus der Galerie) → Foto prüfen (Zoom) → **Auswerten**: Erkennung auf dem ganzen Foto,
+ohne Schärfemaske (die Rasterlinien würden sie sonst verfälschen) → übernehmen oder neues Foto. Am Ende
+Zusammenfassung mit Streuung, gespeichert als eine Messung (`Papier_…`). Für Köpfe/mm² einmal mit dem Papier
+den Maßstab (📏) festlegen.
 
 **📅 Kalender & Pflanzenmenü**: Jede Pflanze hat Phasen mit eigenem „Tag 1“ (Wachstum → Blüte →
 Trocknung → Lagerung) und Notizen (💧 gegossen, 🧪 gedüngt, ✂️ beschnitten, 📝 frei). Pflanze in der Leiste
