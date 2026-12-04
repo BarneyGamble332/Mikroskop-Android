@@ -1,0 +1,116 @@
+package de.bernhard.trichom
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import kotlin.math.sqrt
+
+/**
+ * Lernt die Einstufung klar/milchig/bernstein aus Korrekturen des Nutzers.
+ * Verfahren: k-nächste Nachbarn auf den Farbmerkmalen eines Kopfes
+ * (Helligkeit, Streuung, a*, b*, Sättigung, Kontrast zur Umgebung, b* relativ).
+ */
+object Lernen {
+    /** Mindestzahl Beispiele, ab der eine Klasse gelernt gilt */
+    const val MIN_JE_KLASSE = 5
+
+    data class Beispiel(val f: FloatArray, val k: Klasse)
+
+    @Volatile var modell: Modell? = null
+        private set
+
+    private fun datei(ctx: Context) = File(ctx.filesDir, "lernbeispiele.jsonl")
+
+    fun aktiv(ctx: Context) = ctx.getSharedPreferences("einstellungen", Context.MODE_PRIVATE).getBoolean("lernenAktiv", true)
+    fun setzeAktiv(ctx: Context, an: Boolean) {
+        ctx.getSharedPreferences("einstellungen", Context.MODE_PRIVATE).edit().putBoolean("lernenAktiv", an).apply()
+        lade(ctx)
+    }
+
+    fun alle(ctx: Context): List<Beispiel> {
+        val f = datei(ctx)
+        if (!f.exists()) return emptyList()
+        return f.readLines().mapNotNull { z ->
+            runCatching {
+                val o = JSONObject(z)
+                val a = o.getJSONArray("f")
+                Beispiel(FloatArray(a.length()) { a.getDouble(it).toFloat() }, Klasse.valueOf(o.getString("k")))
+            }.getOrNull()
+        }
+    }
+
+    fun anzahl(ctx: Context): Map<Klasse, Int> = alle(ctx).groupingBy { it.k }.eachCount()
+
+    fun merke(ctx: Context, beispiele: List<Pair<Kopf, Klasse>>) {
+        if (beispiele.isEmpty()) return
+        datei(ctx).appendText(beispiele.joinToString("") { (kopf, k) ->
+            JSONObject().put("f", JSONArray(kopf.merkmale().map { it.toDouble() })).put("k", k.name).toString() + "\n"
+        })
+        lade(ctx)
+    }
+
+    fun loeschen(ctx: Context) { datei(ctx).delete(); lade(ctx) }
+
+    /** Modell neu aufbauen (beim Start und nach Änderungen). */
+    fun lade(ctx: Context) {
+        val b = alle(ctx)
+        modell = if (aktiv(ctx)) Modell.aus(b) else null
+    }
+
+    class Modell private constructor(private val bsp: List<Beispiel>, private val mittel: FloatArray,
+                                     private val abw: FloatArray, private val bekannt: Set<Klasse>) {
+        fun kennt(k: Klasse) = k in bekannt
+
+        /** Klasse per k-NN, oder null wenn zu wenig gelernt ist */
+        fun klasse(m: FloatArray): Klasse? {
+            val nah = bsp.map { b ->
+                var d = 0f
+                for (i in m.indices) { val x = (m[i] - b.f[i]) / abw[i]; d += x * x }
+                sqrt(d) to b.k
+            }.sortedBy { it.first }.take(7)
+            val stimmen = HashMap<Klasse, Float>()
+            for ((d, k) in nah) stimmen[k] = (stimmen[k] ?: 0f) + 1f / (d + 0.3f)
+            return stimmen.maxByOrNull { it.value }?.key
+        }
+
+        companion object {
+            fun aus(b: List<Beispiel>): Modell? {
+                val je = b.groupingBy { it.k }.eachCount()
+                val bekannt = je.filter { it.value >= MIN_JE_KLASSE }.keys
+                // mindestens klar und milchig müssen gelernt sein
+                if (Klasse.KLAR !in bekannt || Klasse.MILCHIG !in bekannt) return null
+                val nutz = b.filter { it.k in bekannt }
+                val n = nutz.first().f.size
+                val mittel = FloatArray(n) { i -> nutz.map { it.f[i] }.average().toFloat() }
+                val abw = FloatArray(n) { i ->
+                    val m = mittel[i]
+                    sqrt(nutz.map { (it.f[i] - m) * (it.f[i] - m) }.average().toFloat()).coerceAtLeast(0.5f)
+                }
+                return Modell(nutz, mittel, abw, bekannt)
+            }
+        }
+    }
+}
+
+/** Antippen eines Kreises: Einstufung weiterschalten klar → milchig → bernstein → kein Kopf → klar */
+object Korrektur {
+    fun naechster(e: Ergebnis, x: Float, y: Float): Int? {
+        var best = -1; var bestD = Float.MAX_VALUE
+        e.koepfe.forEachIndexed { i, k ->
+            val d = (k.x - x) * (k.x - x) + (k.y - y) * (k.y - y)
+            val grenze = (k.r * 1.6f).coerceAtLeast(12f)
+            if (d < grenze * grenze && d < bestD) { bestD = d; best = i }
+        }
+        return best.takeIf { it >= 0 }
+    }
+
+    fun weiter(k: Kopf): Kopf = when {
+        k.ignoriert -> k.copy(klasse = Klasse.KLAR, ignoriert = false)
+        k.klasse == Klasse.KLAR -> k.copy(klasse = Klasse.MILCHIG)
+        k.klasse == Klasse.MILCHIG -> k.copy(klasse = Klasse.BERNSTEIN)
+        else -> k.copy(ignoriert = true)
+    }
+
+    fun ersetze(e: Ergebnis, i: Int, k: Kopf) = e.copy(koepfe = e.koepfe.toMutableList().also { it[i] = k })
+}

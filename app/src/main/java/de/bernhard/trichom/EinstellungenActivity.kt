@@ -81,6 +81,33 @@ class EinstellungenActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, an -> p = p.copy(schaerfeFilter = an); Einstellungen.speichere(this@EinstellungenActivity, p) }
         })
 
+        // Lernen
+        val gelernt = Lernen.anzahl(this)
+        inhalt.addView(TextView(this).apply {
+            this.text = "🧠 Aus Korrekturen lernen"; textSize = 16f; setTextColor(text); setPadding(0, pad * 2, 0, 0)
+        })
+        inhalt.addView(TextView(this).apply {
+            val mod = Lernen.modell
+            this.text = "Gelernt: ${gelernt[Klasse.KLAR] ?: 0} klar · ${gelernt[Klasse.MILCHIG] ?: 0} milchig · ${gelernt[Klasse.BERNSTEIN] ?: 0} bernstein.\n" +
+                (if (mod != null) "Die Einstufung nutzt deine Beispiele." + (if (!mod.kennt(Klasse.BERNSTEIN)) " Bernstein noch nach Regel (zu wenige Beispiele)." else "")
+                 else "Noch aus: je mindestens ${Lernen.MIN_JE_KLASSE} korrigierte klare und milchige Köpfe. Bis dahin gelten die Regler unten.") +
+                "\nIm Ergebnisbild Kreise antippen, um die Einstufung zu korrigieren – beim Speichern wird gelernt."
+            textSize = 13f; setTextColor(text2)
+        })
+        inhalt.addView(SwitchCompat(this).apply {
+            this.text = "Gelernte Einstufung verwenden"; isChecked = Lernen.aktiv(this@EinstellungenActivity); setTextColor(text)
+            setPadding(0, pad / 2, 0, 0)
+            setOnCheckedChangeListener { _, an -> Lernen.setzeAktiv(this@EinstellungenActivity, an); aufbauen() }
+        })
+        if (gelernt.isNotEmpty()) inhalt.addView(Button(this).apply {
+            this.text = "Gelerntes löschen"
+            setOnClickListener {
+                androidx.appcompat.app.AlertDialog.Builder(this@EinstellungenActivity).setTitle("Alle Lernbeispiele löschen?")
+                    .setPositiveButton("Löschen") { _, _ -> Lernen.loeschen(this@EinstellungenActivity); aufbauen() }
+                    .setNegativeButton("Abbrechen", null).show()
+            }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
         // Maßstab
         val mmB = Massstab.mmBreite(this)
         inhalt.addView(TextView(this).apply {

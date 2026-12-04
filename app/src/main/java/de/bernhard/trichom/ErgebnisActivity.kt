@@ -48,6 +48,8 @@ class ErgebnisActivity : AppCompatActivity() {
     private var markiert: Bitmap? = null
     private var ergebnis: Ergebnis? = null
     private var parameterStand: Parameter? = null
+    /** vom Nutzer korrigierte Köpfe (Index) – werden beim Speichern als Lernbeispiele gemerkt */
+    private val korrigiert = HashSet<Int>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -131,12 +133,23 @@ class ErgebnisActivity : AppCompatActivity() {
                 laden.visibility = android.view.View.GONE
                 e.onSuccess {
                     ergebnis = it
+                    korrigiert.clear()
                     markiert = Zeichnen.markiert(q, it)
-                    if (!kalibrieren) bildAnsicht.setzeBild(markiert)
+                    if (!kalibrieren) { bildAnsicht.setzeBild(markiert); bildAnsicht.beiTipp = { x, y -> korrigiere(x, y) } }
                     werte.text = beschreibe(it)
                 }.onFailure { werte.text = "Fehler bei der Auswertung: ${it.message}" }
             }
         }
+    }
+
+    private fun korrigiere(x: Float, y: Float) {
+        val e = ergebnis ?: return; val q = quelle ?: return
+        val i = Korrektur.naechster(e, x, y) ?: return
+        val neu = Korrektur.ersetze(e, i, Korrektur.weiter(e.koepfe[i]))
+        ergebnis = neu; korrigiert.add(i)
+        markiert = Zeichnen.markiert(q, neu)
+        bildAnsicht.ersetzeBild(markiert!!)
+        werte.text = beschreibe(neu)
     }
 
     private fun beschreibe(e: Ergebnis) = buildString {
@@ -153,12 +166,15 @@ class ErgebnisActivity : AppCompatActivity() {
         append("klar %.0f %%   ·   milchig %.0f %%   ·   bernstein %.0f %%".format(
             e.prozent(Klasse.KLAR), e.prozent(Klasse.MILCHIG), e.prozent(Klasse.BERNSTEIN)))
         if (e.n < 30) append("\n⚠ Wenige Köpfe – für eine verlässliche Aussage mehrere Stellen messen.")
+        append("\n👆 Kreis antippen = Einstufung korrigieren (klar → milchig → bernstein → kein Kopf)")
+        if (korrigiert.isNotEmpty()) append(" · ${korrigiert.size} korrigiert")
     }
 
     private fun speichern() {
         val e = ergebnis ?: return
         val m = markiert ?: return
         val id = System.currentTimeMillis()
+        Lernen.merke(this, korrigiert.mapNotNull { i -> e.koepfe.getOrNull(i)?.takeIf { !it.ignoriert }?.let { it to it.klasse } })
         val wirk = Massstab.wirksam(this, e)
         val mmB = wirk.mmBreite
         // erste Messung nach dem Kalibrieren legt die Referenz-Kopfgröße für die Zoomerkennung fest
@@ -230,7 +246,7 @@ class ErgebnisActivity : AppCompatActivity() {
 
     private fun beendeKalibrierung() {
         kalibrieren = false
-        bildAnsicht.beiTipp = null; bildAnsicht.punkte = emptyList()
+        bildAnsicht.beiTipp = { x, y -> korrigiere(x, y) }; bildAnsicht.punkte = emptyList()
         markiert?.let { bildAnsicht.setzeBild(it) }
         ergebnis?.let { werte.text = beschreibe(it) }
     }

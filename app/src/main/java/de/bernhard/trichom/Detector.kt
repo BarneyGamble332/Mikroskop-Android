@@ -23,7 +23,11 @@ data class Kopf(
     val x: Float, val y: Float, val r: Float, val klasse: Klasse,
     val l: Float, val lStd: Float, val a: Float, val b: Float,
     val chroma: Float, val kontrast: Float, val bRel: Float,
-)
+    /** vom Nutzer als "kein Kopf" markiert – zählt nicht mit */
+    val ignoriert: Boolean = false,
+) {
+    fun merkmale() = floatArrayOf(l, lStd, a, b, chroma, kontrast, bRel)
+}
 
 data class Ergebnis(
     val koepfe: List<Kopf>,
@@ -33,8 +37,9 @@ data class Ergebnis(
     /** Schärfemaske, verkleinert (für die Anzeige), 1 = scharf */
     val maske: ByteArray?, val maskeBreite: Int, val maskeHoehe: Int,
 ) {
-    val n get() = koepfe.size
-    fun anzahl(k: Klasse) = koepfe.count { it.klasse == k }
+    val gezaehlt get() = koepfe.filter { !it.ignoriert }
+    val n get() = koepfe.count { !it.ignoriert }
+    fun anzahl(k: Klasse) = koepfe.count { !it.ignoriert && it.klasse == k }
     fun prozent(k: Klasse) = if (n == 0) 0f else 100f * anzahl(k) / n
 }
 
@@ -45,8 +50,11 @@ data class Parameter(
     val maxRFaktor: Int = 4,
     val schaerfe: Float = 0.12f,
     val minRund: Float = 0.5f,
+    /** Mindest-Rundheit (Verhältnis der Hesse-Eigenwerte) – filtert Blütenhaare, Stiele, Härchen */
+    val minRundHesse: Float = 0.35f,
     val schwelle: Float = 0.3f,           // Empfindlichkeit: Mindeststärke relativ zu den stärksten Köpfen (kleiner = mehr)
-    val amberB: Float = 22f, val amberA: Float = -4f, val amberBRel: Float = 8f,
+    // an Anesok-Bildern abgestimmt: Bernstein hat dort b* 14–30 bei leichtem Grünstich (a* ab ca. −5)
+    val amberB: Float = 14f, val amberA: Float = -5f, val amberBRel: Float = 3f,
     val milchL: Float = 72f, val milchKontrast: Float = 8f,
     val milchStd: Float = 11f, val milchChroma: Float = 14f,
     val schaerfeFilter: Boolean = true,
@@ -100,19 +108,30 @@ object Detector {
         val radien = FloatArray(stufen) { i -> (3.0 * Math.pow(40.0 / 3.0, i / (stufen - 1.0)) / f640).toFloat() }
         val staerke = FloatArray(w * h) { -1f }
         val stufeIdx = IntArray(w * h)
+        // Hesse-Matrix an der jeweils besten Größe: unterscheidet runde Köpfe von länglichen Haaren/Stielen
+        val hxx = FloatArray(w * h); val hyy = FloatArray(w * h); val hxy = FloatArray(w * h)
         val g = Mat(); val lapl = Mat(); val tmp = FloatArray(w * h)
+        val mxx = Mat(); val myy = Mat(); val mxy = Mat()
+        val axx = FloatArray(w * h); val ayy = FloatArray(w * h); val axy = FloatArray(w * h)
         for ((i, r) in radien.withIndex()) {
             val sig = r / sqrt(2.0)
             Imgproc.GaussianBlur(v, g, Size(0.0, 0.0), sig)
-            Imgproc.Laplacian(g, lapl, CvType.CV_32F, 3)
-            lapl.get(0, 0, tmp)
+            Imgproc.Sobel(g, mxx, CvType.CV_32F, 2, 0, 3); mxx.get(0, 0, axx)
+            Imgproc.Sobel(g, myy, CvType.CV_32F, 0, 2, 3); myy.get(0, 0, ayy)
+            Imgproc.Sobel(g, mxy, CvType.CV_32F, 1, 1, 3); mxy.get(0, 0, axy)
             val fak = (-(sig * sig)).toFloat()
             for (j in tmp.indices) {
-                val x = fak * tmp[j]
-                if (x > staerke[j]) { staerke[j] = x; stufeIdx[j] = i }
+                val x = fak * (axx[j] + ayy[j])
+                if (x > staerke[j]) { staerke[j] = x; stufeIdx[j] = i; hxx[j] = axx[j]; hyy[j] = ayy[j]; hxy[j] = axy[j] }
             }
         }
-        g.release(); lapl.release(); v.release()
+        g.release(); lapl.release(); v.release(); mxx.release(); myy.release(); mxy.release()
+        fun rundheit(j: Int): Float {
+            val xx = hxx[j]; val yy = hyy[j]; val xy = hxy[j]
+            val d = sqrt(((xx - yy) / 2) * ((xx - yy) / 2) + xy * xy)
+            val l1 = (xx + yy) / 2 + d; val l2 = (xx + yy) / 2 - d
+            return if (l2 < 0f) (l1 / l2).coerceIn(0f, 1f) else 0f   // 1 = rund, 0 = Linie
+        }
         val stMat = Mat(h, w, CvType.CV_32F); stMat.put(0, 0, staerke)
         val dil = Mat()
         Imgproc.dilate(stMat, dil, Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(5.0, 5.0)))
@@ -121,7 +140,8 @@ object Detector {
         val kand = ArrayList<FloatArray>()   // [stärke, x, y, radius]
         for (j in staerke.indices) {
             val st = staerke[j]
-            if (st > 0.15f && st >= dilA[j]) kand.add(floatArrayOf(st, (j % w).toFloat(), (j / w).toFloat(), radien[stufeIdx[j]]))
+            if (st > 0.15f && st >= dilA[j] && rundheit(j) >= p.minRundHesse)
+                kand.add(floatArrayOf(st, (j % w).toFloat(), (j / w).toFloat(), radien[stufeIdx[j]]))
         }
         kand.sortByDescending { it[0] }
         val alle = ArrayList<FloatArray>()
@@ -236,7 +256,12 @@ object Detector {
     private fun stufeEin(m: FloatArray, p: Parameter): Klasse {
         val (l, lStd, a, b) = m
         val chroma = m[4]; val kontrast = m[5]; val bRel = m[6]
-        if (b >= p.amberB && a >= p.amberA && bRel >= p.amberBRel) return Klasse.BERNSTEIN
+        val regelBernstein = b >= p.amberB && a >= p.amberA && bRel >= p.amberBRel
+        Lernen.modell?.let { mod ->
+            if (regelBernstein && !mod.kennt(Klasse.BERNSTEIN)) return Klasse.BERNSTEIN
+            mod.klasse(m)?.let { return it }
+        }
+        if (regelBernstein) return Klasse.BERNSTEIN
         var punkte = 0
         if (kontrast >= p.milchKontrast) punkte++
         if (l >= p.milchL) punkte++

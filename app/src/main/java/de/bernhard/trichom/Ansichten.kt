@@ -48,6 +48,7 @@ class KopfOverlay @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
                 if (m[y * e.maskeBreite + x].toInt() == 0) c.drawRect(x * mx, y * my, (x + 1) * mx, (y + 1) * my, schatten)
         }
         for (k in e.koepfe) {
+            if (k.ignoriert) continue
             stift.color = Zeichnen.farbe(k.klasse)
             c.drawCircle(k.x * fx, k.y * fy, (k.r * fx).coerceAtLeast(4f), stift)
         }

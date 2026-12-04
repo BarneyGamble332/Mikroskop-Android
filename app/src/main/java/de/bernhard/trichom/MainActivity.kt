@@ -107,6 +107,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         OpenCVLoader.initLocal()
+        Lernen.lade(this)
         setContentView(R.layout.activity_main)
 
         vorschau = findViewById(R.id.vorschau)
@@ -826,26 +827,39 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun zeigeProbe(bmp: Bitmap, markiert: Bitmap, e: Ergebnis) {
+    private fun zeigeProbe(bmp: Bitmap, markiertStart: Bitmap, eStart: Ergebnis) {
         val d = resources.displayMetrics.density
+        var e = eStart
+        val korrigiert = HashSet<Int>()
         val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
-        box.addView(ZoomBild(this).apply { setzeBild(markiert); setBackgroundColor(0xFF000000.toInt()) },
-            android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, (300 * d).toInt()))
-        val w = Massstab.wirksam(this, e)
-        val dichte = Massstab.dichte(e, w.mmBreite)
-        box.addView(TextView(this).apply {
-            setPadding((16 * d).toInt(), (10 * d).toInt(), (16 * d).toInt(), 0); textSize = 15f
-            text = buildString {
+        val bildV = ZoomBild(this).apply { setzeBild(markiertStart); setBackgroundColor(0xFF000000.toInt()) }
+        box.addView(bildV, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, (320 * d).toInt()))
+        val textV = TextView(this).apply { setPadding((16 * d).toInt(), (10 * d).toInt(), (16 * d).toInt(), 0); textSize = 15f }
+        box.addView(textV)
+        fun zeigeText() {
+            val w = Massstab.wirksam(this, e)
+            val dichte = Massstab.dichte(e, w.mmBreite)
+            textV.text = buildString {
                 append("${e.n} Köpfe im ganzen Bild\n")
                 append("klar %.0f %% · milchig %.0f %% · bernstein %.0f %%".format(
                     e.prozent(Klasse.KLAR), e.prozent(Klasse.MILCHIG), e.prozent(Klasse.BERNSTEIN)))
                 if (dichte != null) append("\n%.0f Köpfe/mm²".format(dichte))
                 if (e.n < 10) append("\n⚠ Sehr wenige Köpfe – Schärfe/Ausschnitt prüfen")
+                append("\n👆 Kreis antippen = korrigieren (klar → milchig → bernstein → kein Kopf)")
+                if (korrigiert.isNotEmpty()) append(" · ${korrigiert.size} korrigiert")
             }
-        })
+        }
+        zeigeText()
+        bildV.beiTipp = { x, y ->
+            Korrektur.naechster(e, x, y)?.let { i ->
+                e = Korrektur.ersetze(e, i, Korrektur.weiter(e.koepfe[i])); korrigiert.add(i)
+                bildV.ersetzeBild(Zeichnen.markiert(bmp, e)); zeigeText()
+            }
+        }
         AlertDialog.Builder(this).setTitle("Probe ${papierListe.size + 1}/$papierZiel · 🌿 $papierPflanze")
             .setView(box)
             .setPositiveButton("Übernehmen") { _, _ ->
+                Lernen.merke(this, korrigiert.mapNotNull { i -> e.koepfe.getOrNull(i)?.takeIf { !it.ignoriert }?.let { it to it.klasse } })
                 papierListe.add(bmp to e)
                 vibriere()
                 if (papierListe.size >= papierZiel) beendePapier() else zeigePapierZustand()

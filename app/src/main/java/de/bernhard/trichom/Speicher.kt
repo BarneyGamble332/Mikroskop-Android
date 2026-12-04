@@ -25,7 +25,7 @@ object Einstellungen {
             minRund = sp.getFloat("minRund", d.minRund),
             milchL = sp.getFloat("milchL", d.milchL),
             milchKontrast = sp.getFloat("milchKontrast", d.milchKontrast),
-            amberB = sp.getFloat("amberB", d.amberB),
+            amberB = sp.getFloat("amberB2", d.amberB),
             schaerfeFilter = sp.getBoolean("schaerfeFilter", d.schaerfeFilter),
         )
     }
@@ -38,7 +38,7 @@ object Einstellungen {
             .putFloat("minRund", p.minRund)
             .putFloat("milchL", p.milchL)
             .putFloat("milchKontrast", p.milchKontrast)
-            .putFloat("amberB", p.amberB)
+            .putFloat("amberB2", p.amberB)
             .putBoolean("schaerfeFilter", p.schaerfeFilter)
             .apply()
     }
@@ -46,7 +46,7 @@ object Einstellungen {
     /** setzt nur die Erkennungsregler zurück (Maßstab, Pflanze usw. bleiben) */
     fun zuruecksetzen(ctx: Context) {
         val e = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit()
-        listOf("kopfGroesse", "schwelle", "empf", "schaerfe", "minRund", "milchL", "milchKontrast", "amberB",
+        listOf("kopfGroesse", "schwelle", "empf", "schaerfe", "minRund", "milchL", "milchKontrast", "amberB", "amberB2",
             "schaerfeFilter", "serieZiel", "autoSchaerfe").forEach { e.remove(it) }
         e.apply()
     }
@@ -187,8 +187,10 @@ object Zeichnen {
         }
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dicke }
         for (k in e.koepfe) {
-            p.color = farbe(k.klasse)
+            p.color = if (k.ignoriert) Color.argb(160, 150, 150, 150) else farbe(k.klasse)
+            p.strokeWidth = if (k.ignoriert) dicke * 0.6f else dicke
             c.drawCircle(k.x, k.y, k.r.coerceAtLeast(3f), p)
+            if (k.ignoriert) c.drawLine(k.x - k.r * 0.7f, k.y - k.r * 0.7f, k.x + k.r * 0.7f, k.y + k.r * 0.7f, p)
         }
         // Legende
         val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = bmp.width / 32f; isFakeBoldText = true }
@@ -231,8 +233,9 @@ object Massstab {
 
     /** Median-Kopfdurchmesser als Anteil der Bildbreite */
     fun kopfAnteil(e: Ergebnis): Float? {
-        if (e.koepfe.size < MIN_KOEPFE || e.bildBreite == 0) return null
-        return e.koepfe.map { 2f * it.r }.sorted()[e.koepfe.size / 2] / e.bildBreite
+        val kk = e.gezaehlt
+        if (kk.size < MIN_KOEPFE || e.bildBreite == 0) return null
+        return kk.map { 2f * it.r }.sorted()[kk.size / 2] / e.bildBreite
     }
 
     fun kopfRef(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getFloat("kopfRef", 0f)
@@ -285,8 +288,9 @@ object Massstab {
 
     /** mittlerer Kopfdurchmesser (Median) in µm */
     fun kopfUm(e: Ergebnis, mmB: Float): Float? {
-        if (mmB <= 0f || e.koepfe.isEmpty()) return null
-        val d = e.koepfe.map { 2f * it.r }.sorted()[e.koepfe.size / 2]
+        val kk = e.gezaehlt
+        if (mmB <= 0f || kk.isEmpty()) return null
+        val d = kk.map { 2f * it.r }.sorted()[kk.size / 2]
         return d * mmB / e.bildBreite * 1000f
     }
 }

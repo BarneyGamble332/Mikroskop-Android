@@ -36,6 +36,13 @@ class ZoomBild @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nu
 
     private val punktStift = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 60, 60); strokeWidth = 4f }
 
+    /** gleich großes Bild austauschen, Zoom und Ausschnitt bleiben */
+    fun ersetzeBild(b: Bitmap) {
+        val alt = bild
+        if (alt == null || alt.width != b.width || alt.height != b.height) { setzeBild(b); return }
+        bild = b; invalidate()
+    }
+
     fun setzeBild(b: Bitmap?) {
         bild = b; zoom = 1f
         einpassen(); invalidate()
