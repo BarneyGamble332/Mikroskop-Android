@@ -50,6 +50,7 @@ class ErgebnisActivity : AppCompatActivity() {
     private var parameterStand: Parameter? = null
     /** vom Nutzer korrigierte Köpfe (Index) – werden beim Speichern als Lernbeispiele gemerkt */
     private val korrigiert = HashSet<Int>()
+    private val nachgetragen = HashSet<Int>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -133,7 +134,7 @@ class ErgebnisActivity : AppCompatActivity() {
                 laden.visibility = android.view.View.GONE
                 e.onSuccess {
                     ergebnis = it
-                    korrigiert.clear()
+                    korrigiert.clear(); nachgetragen.clear()
                     markiert = Zeichnen.markiert(q, it)
                     if (!kalibrieren) { bildAnsicht.setzeBild(markiert); bildAnsicht.beiTipp = { x, y -> korrigiere(x, y) } }
                     werte.text = beschreibe(it)
@@ -144,9 +145,11 @@ class ErgebnisActivity : AppCompatActivity() {
 
     private fun korrigiere(x: Float, y: Float) {
         val e = ergebnis ?: return; val q = quelle ?: return
-        val i = Korrektur.naechster(e, x, y) ?: return
-        val neu = Korrektur.ersetze(e, i, Korrektur.weiter(e.koepfe[i]))
-        ergebnis = neu; korrigiert.add(i)
+        val war = Korrektur.naechster(e, x, y)
+        val (neu, i) = Korrektur.tippe(e, x, y, q, parameterStand ?: Einstellungen.lade(this)) ?: return
+        ergebnis = neu
+        // nachgetragene Köpfe gelten als Beispiel, sobald sie einmal umgeschaltet wurden
+        if (war != null) korrigiert.add(i) else nachgetragen.add(i)
         markiert = Zeichnen.markiert(q, neu)
         bildAnsicht.ersetzeBild(markiert!!)
         werte.text = beschreibe(neu)
@@ -166,8 +169,8 @@ class ErgebnisActivity : AppCompatActivity() {
         append("klar %.0f %%   ·   milchig %.0f %%   ·   bernstein %.0f %%".format(
             e.prozent(Klasse.KLAR), e.prozent(Klasse.MILCHIG), e.prozent(Klasse.BERNSTEIN)))
         if (e.n < 30) append("\n⚠ Wenige Köpfe – für eine verlässliche Aussage mehrere Stellen messen.")
-        append("\n👆 Kreis antippen = Einstufung korrigieren (klar → milchig → bernstein → kein Kopf)")
-        if (korrigiert.isNotEmpty()) append(" · ${korrigiert.size} korrigiert")
+        append("\n👆 Kreis antippen = Einstufung korrigieren (klar → milchig → bernstein → kein Kopf) · neben einen Kreis tippen = Kopf nachtragen")
+        if (korrigiert.isNotEmpty() || nachgetragen.isNotEmpty()) append(" · ${korrigiert.size} korrigiert, ${nachgetragen.size} nachgetragen")
     }
 
     private fun speichern() {

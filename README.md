@@ -52,7 +52,8 @@ lange drücken → „Phasen & Notizen“. Der Kalender zeigt die aktuelle Woche
 🔬 Messungen und 📷 Fotos. Pflanze antippen öffnet ihr Menü. Ab Lagerung erscheint die Pflanze nicht mehr im Kalender.
 
 **🧠 Korrigieren & Lernen**: Im Ergebnisbild (auch bei Papier-Proben) einen Kreis antippen schaltet die Einstufung
-weiter: klar → milchig → bernstein → kein Kopf (grau, zählt nicht). Beim Speichern merkt sich die App die korrigierten
+weiter: klar → milchig → bernstein → kein Kopf (grau, zählt nicht). **Neben** einen Kreis tippen trägt einen
+übersehenen Kopf nach (wird gemessen und eingestuft; weiteres Antippen korrigiert ihn). Beim Speichern merkt sich die App die korrigierten
 Köpfe als Beispiele. Ab je 5 klaren und milchigen Beispielen stuft sie nach deinen Beispielen ein (k-nächste
 Nachbarn auf den Farbmerkmalen); Bernstein ab 5 Beispielen, vorher per Regel. ⚙ zeigt den Stand, Löschen möglich.
 

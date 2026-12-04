@@ -53,8 +53,9 @@ data class Parameter(
     /** Mindest-Rundheit (Verhältnis der Hesse-Eigenwerte) – filtert Blütenhaare, Stiele, Härchen */
     val minRundHesse: Float = 0.35f,
     val schwelle: Float = 0.3f,           // Empfindlichkeit: Mindeststärke relativ zu den stärksten Köpfen (kleiner = mehr)
-    // an Anesok-Bildern abgestimmt: Bernstein hat dort b* 14–30 bei leichtem Grünstich (a* ab ca. −5)
-    val amberB: Float = 14f, val amberA: Float = -5f, val amberBRel: Float = 3f,
+    // an Anesok-Bildern abgestimmt: Bernstein hat dort b* 14–30 bei leichtem Grünstich (a* ab ca. −4);
+    // Blattgrün liegt bei a* < −8. Auf gelbgrünem Blatt ist Bernstein kaum gelber als die Umgebung.
+    val amberB: Float = 14f, val amberA: Float = -4f, val amberBRel: Float = -1f,
     val milchL: Float = 72f, val milchKontrast: Float = 8f,
     val milchStd: Float = 11f, val milchChroma: Float = 14f,
     val schaerfeFilter: Boolean = true,
@@ -188,6 +189,17 @@ object Detector {
         listOf(img, lab).forEach { it.release() }
         kanaele.forEach { it.release() }
         return Ergebnis(koepfe, ow, oh, scharfAnteil, mb, mw, mh)
+    }
+
+    /** Kopf an einer vom Nutzer angetippten Stelle messen und einstufen (rgb in Originalgröße). */
+    fun kopfAn(rgb: Mat, x: Float, y: Float, r: Float, p: Parameter): Kopf? {
+        val w = rgb.cols(); val h = rgb.rows()
+        val xi = x.roundToInt(); val yi = y.roundToInt()
+        if (xi !in 0 until w || yi !in 0 until h) return null
+        val lab = Mat(); Imgproc.cvtColor(rgb, lab, Imgproc.COLOR_RGB2Lab)
+        val labB = ByteArray(w * h * 3); lab.get(0, 0, labB); lab.release()
+        val m = messe(labB, w, h, xi, yi, r * 0.8f) ?: return null
+        return Kopf(x, y, r, stufeEin(m, p), m[0], m[1], m[2], m[3], m[4], m[5], m[6])
     }
 
     /** Rund = Kopf; länglich = Blütenhaar, Stiel, Härchen. Große Klumpen (mehrere Köpfe) werden nicht streng geprüft. */

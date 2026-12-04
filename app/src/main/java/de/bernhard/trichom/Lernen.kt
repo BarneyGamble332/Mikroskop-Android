@@ -113,4 +113,25 @@ object Korrektur {
     }
 
     fun ersetze(e: Ergebnis, i: Int, k: Kopf) = e.copy(koepfe = e.koepfe.toMutableList().also { it[i] = k })
+
+    /** typischer Kopfradius im Bild (für nachgetragene Köpfe) */
+    fun typRadius(e: Ergebnis): Float {
+        val r = e.gezaehlt.map { it.r }.sorted()
+        return if (r.isEmpty()) e.bildBreite / 64f else r[r.size / 2]
+    }
+
+    /**
+     * Antippen: auf einen Kreis = Einstufung weiterschalten; daneben = neuen Kopf nachtragen.
+     * Liefert das neue Ergebnis und den Index des geänderten Kopfes.
+     */
+    fun tippe(e: Ergebnis, x: Float, y: Float, bild: android.graphics.Bitmap, p: Parameter): Pair<Ergebnis, Int>? {
+        naechster(e, x, y)?.let { i -> return ersetze(e, i, weiter(e.koepfe[i])) to i }
+        val rgba = org.opencv.core.Mat(); org.opencv.android.Utils.bitmapToMat(bild, rgba)
+        val rgb = org.opencv.core.Mat(); org.opencv.imgproc.Imgproc.cvtColor(rgba, rgb, org.opencv.imgproc.Imgproc.COLOR_RGBA2RGB)
+        rgba.release()
+        val k = Detector.kopfAn(rgb, x, y, typRadius(e), p)
+        rgb.release()
+        k ?: return null
+        return e.copy(koepfe = e.koepfe + k) to e.koepfe.size
+    }
 }

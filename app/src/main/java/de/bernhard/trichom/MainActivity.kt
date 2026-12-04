@@ -845,14 +845,18 @@ class MainActivity : AppCompatActivity() {
                     e.prozent(Klasse.KLAR), e.prozent(Klasse.MILCHIG), e.prozent(Klasse.BERNSTEIN)))
                 if (dichte != null) append("\n%.0f Köpfe/mm²".format(dichte))
                 if (e.n < 10) append("\n⚠ Sehr wenige Köpfe – Schärfe/Ausschnitt prüfen")
-                append("\n👆 Kreis antippen = korrigieren (klar → milchig → bernstein → kein Kopf)")
+                append("\n👆 Kreis antippen = korrigieren (klar → milchig → bernstein → kein Kopf) · daneben tippen = Kopf nachtragen")
                 if (korrigiert.isNotEmpty()) append(" · ${korrigiert.size} korrigiert")
             }
         }
         zeigeText()
+        val nachgetragen = HashSet<Int>()
+        val par = Einstellungen.lade(this).copy(schaerfeFilter = false)
         bildV.beiTipp = { x, y ->
-            Korrektur.naechster(e, x, y)?.let { i ->
-                e = Korrektur.ersetze(e, i, Korrektur.weiter(e.koepfe[i])); korrigiert.add(i)
+            val war = Korrektur.naechster(e, x, y)
+            Korrektur.tippe(e, x, y, bmp, par)?.let { (neu, i) ->
+                e = neu
+                if (war != null) korrigiert.add(i) else nachgetragen.add(i)
                 bildV.ersetzeBild(Zeichnen.markiert(bmp, e)); zeigeText()
             }
         }
