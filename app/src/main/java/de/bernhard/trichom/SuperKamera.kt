@@ -41,12 +41,28 @@ class SuperKamera(
     }
 
     @Volatile private var laeuft = false
+    /** fertige JPEGs vom USB-Leser an den Verarbeiter – immer nur das neueste */
+    private val fach = java.util.concurrent.ArrayBlockingQueue<ByteArray>(1)
+    @Volatile private var verbunden = false
     private var verbindung: UsbDeviceConnection? = null
     private val beansprucht = ArrayList<UsbInterface>()
 
     fun starte() {
         if (laeuft) return
         laeuft = true
+        // Verarbeiter: dekodiert getrennt vom USB-Lesen, damit dort keine Pakete verloren gehen
+        thread(name = "superkamera-bilder") {
+            while (laeuft) {
+                val jpeg = runCatching { fach.poll(500, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrNull() ?: continue
+                val bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: continue
+                if (!verbunden) {
+                    verbunden = true
+                    Diagnose.log("Supercamera: erstes Bild ${bmp.width}×${bmp.height}")
+                    beiZustand("${bmp.width}×${bmp.height} (Supercamera-Protokoll)", true)
+                }
+                runCatching { beiBild(bmp) }
+            }
+        }
         thread(name = "superkamera") {
             try { lauf() } catch (e: Exception) {
                 Diagnose.log("Supercamera: ${e.javaClass.simpleName}: ${e.message}")
@@ -108,8 +124,8 @@ class SuperKamera(
         val bildDaten = ByteArrayOutputStream(64 * 1024)
         var bildId = -1
         var bilder = 0
+        var kaputt = 0
         var fehlerInFolge = 0
-        var verbunden = false
         var knopfVorher = false
 
         while (laeuft) {
@@ -139,20 +155,27 @@ class SuperKamera(
                 bilder++
                 // erstes Bild nach dem Start ist unvollständig -> überspringen
                 if (bilder > 1) {
-                    val bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
-                    if (bmp != null) {
-                        if (!verbunden) {
-                            verbunden = true
-                            Diagnose.log("Supercamera: erstes Bild ${bmp.width}×${bmp.height}")
-                            beiZustand("${bmp.width}×${bmp.height} (Supercamera-Protokoll)", true)
-                        }
-                        beiBild(bmp)
+                    if (istVollstaendig(jpeg)) {
+                        fach.clear(); fach.offer(jpeg)
+                    } else {
+                        kaputt++
+                        if (kaputt == 1 || kaputt % 50 == 0)
+                            Diagnose.log("Supercamera: $kaputt unvollständige Bilder verworfen (von $bilder)")
                     }
                 }
             }
             if (bildDaten.size() == 0) bildId = fid
             bildDaten.write(puf, 12, 5 + laenge - 12)
         }
+    }
+
+    /** JPEG beginnt mit FF D8 und endet (ggf. mit etwas Füllung) mit FF D9 */
+    private fun istVollstaendig(j: ByteArray): Boolean {
+        if (j.size < 100) return false
+        if ((j[0].toInt() and 0xFF) != 0xFF || (j[1].toInt() and 0xFF) != 0xD8) return false
+        for (i in j.size - 2 downTo maxOf(0, j.size - 64))
+            if ((j[i].toInt() and 0xFF) == 0xFF && (j[i + 1].toInt() and 0xFF) == 0xD9) return true
+        return false
     }
 
     private fun aufraeumen() {
