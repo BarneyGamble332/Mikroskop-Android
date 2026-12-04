@@ -41,8 +41,8 @@ landen im Ordner der Pflanze (`Serie_…_1.jpg` usw.).
 
 **📅 Kalender & Pflanzenmenü**: Jede Pflanze hat Phasen mit eigenem „Tag 1“ (Wachstum → Blüte →
 Trocknung → Lagerung) und Notizen (💧 gegossen, 🧪 gedüngt, ✂️ beschnitten, 📝 frei). Pflanze in der Leiste
-lange drücken → „Phasen & Notizen“. Der Kalender zeigt je Tag z. B. „Gori B23“ (Blüte Tag 23) sowie Notizen,
-🔬 Messungen und 📷 Fotos. Ab Lagerung erscheint die Pflanze nicht mehr im Kalender.
+lange drücken → „Phasen & Notizen“. Der Kalender zeigt die aktuelle Woche (◀ ▶ blättern), je Tag jede Pflanze mit Phase und Tag sowie Notizen,
+🔬 Messungen und 📷 Fotos. Pflanze antippen öffnet ihr Menü. Ab Lagerung erscheint die Pflanze nicht mehr im Kalender.
 
 Kreisfarben: blau = klar · weiß = milchig · orange = bernstein.
 
