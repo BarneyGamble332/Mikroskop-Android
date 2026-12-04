@@ -70,6 +70,15 @@ class EinstellungenActivity : AppCompatActivity() {
         regler("Bernstein ab Gelbwert", "Gelb-/Orange-Anteil (b*), ab dem ein Kopf als bernstein gilt.",
             8f, 50f, p.amberB, { "%.0f".format(it) }) { p = p.copy(amberB = it) }
 
+        // Auto-Serie
+        var ziel = Einstellungen.serieZiel(this).toFloat()
+        regler("Bilder pro Auto-Serie", "Mehr Bilder = geringere Streuung, dauert länger.",
+            3f, 20f, ziel, { "%.0f".format(it) }) { ziel = it; Einstellungen.setzeSerieZiel(this@EinstellungenActivity, it.roundToInt()) }
+        regler("Auto-Serie: Mindestschärfe", "Im Vergleich zum schärfsten Bild seit dem Verbinden. Höher = nur sehr scharfe Bilder.",
+            0.4f, 0.95f, Einstellungen.autoSchaerfe(this), { "%.0f %%".format(it * 100) }) {
+            Einstellungen.setzeAutoSchaerfe(this@EinstellungenActivity, it)
+        }
+
         inhalt.addView(SwitchCompat(this).apply {
             this.text = "Unscharfe Bereiche ignorieren"; isChecked = p.schaerfeFilter; setTextColor(text)
             setPadding(0, pad, 0, 0)

@@ -1,0 +1,186 @@
+package de.bernhard.trichom
+
+import android.app.Activity
+import android.app.DatePickerDialog
+import android.content.Intent
+import android.os.Bundle
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+/** Notiz-Dialog: Art wählen, Datum, optionaler Text. Wird auch vom Kalender benutzt. */
+object NotizDialog {
+    val fmt: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+
+    fun zeige(a: Activity, pflanze: String, tagVorgabe: LocalDate, artVorgabe: NotizArt? = null, nachher: () -> Unit) {
+        var tag = tagVorgabe
+        var art = artVorgabe ?: NotizArt.GEGOSSEN
+        val d = a.resources.displayMetrics.density
+        val pad = (16 * d).toInt()
+        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad / 2, pad, 0) }
+        val artZeile = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+        val artKnoepfe = NotizArt.values().map { na ->
+            Button(a).apply {
+                text = na.symbol; textSize = 20f
+                artZeile.addView(this, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            } to na
+        }
+        val artText = TextView(a).apply { textSize = 15f }
+        fun zeigeArt() {
+            artText.text = art.anzeige
+            artKnoepfe.forEach { (b, na) -> b.alpha = if (na == art) 1f else 0.4f }
+        }
+        artKnoepfe.forEach { (b, na) -> b.setOnClickListener { art = na; zeigeArt() } }
+        zeigeArt()
+        val datumKnopf = Button(a)
+        fun zeigeDatum() { datumKnopf.text = "📅 " + tag.format(fmt) }
+        zeigeDatum()
+        datumKnopf.setOnClickListener {
+            DatePickerDialog(a, { _, j, m, t -> tag = LocalDate.of(j, m + 1, t); zeigeDatum() },
+                tag.year, tag.monthValue - 1, tag.dayOfMonth).show()
+        }
+        val feld = EditText(a).apply { hint = "Text (optional), z. B. 1 l, Dünger 2 ml/l" }
+        box.addView(artZeile); box.addView(artText); box.addView(datumKnopf); box.addView(feld)
+        AlertDialog.Builder(a).setTitle("Notiz · 🌿 $pflanze").setView(box)
+            .setPositiveButton("Speichern") { _, _ ->
+                Pflanzen.neueNotiz(a, pflanze, tag, art, feld.text.toString().trim())
+                nachher()
+            }
+            .setNegativeButton("Abbrechen", null).show()
+    }
+}
+
+/** Untermenü einer Pflanze: Phasen (Tag 1 je Phase) und Notizen. */
+class PflanzeActivity : AppCompatActivity() {
+
+    companion object { const val PFLANZE = "pflanze" }
+
+    private lateinit var name: String
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        name = intent.getStringExtra(PFLANZE) ?: run { finish(); return }
+    }
+
+    override fun onResume() { super.onResume(); aufbauen() }
+
+    private fun aufbauen() {
+        val p = Pflanzen.info(this, name) ?: run { finish(); return }
+        val d = resources.displayMetrics.density
+        val pad = (16 * d).toInt()
+        val text = ContextCompat.getColor(this, R.color.text)
+        val text2 = ContextCompat.getColor(this, R.color.text2)
+        val inhalt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
+
+        inhalt.addView(TextView(this).apply {
+            this.text = "🌿 ${p.name}"; textSize = 22f
+            setTextColor(ContextCompat.getColor(this@PflanzeActivity, R.color.akzent))
+        })
+        val heute = p.phaseAm(LocalDate.now())
+        inhalt.addView(TextView(this).apply {
+            this.text = heute?.let { (ph, t) -> "Heute: ${ph.anzeige}, Tag $t" } ?: "Noch nicht gestartet"
+            textSize = 16f; setTextColor(heute?.first?.farbe ?: text2); setPadding(0, pad / 4, 0, pad / 2)
+        })
+
+        // ---- Phasen
+        inhalt.addView(TextView(this).apply { this.text = "Phasen (jeweils Tag 1)"; textSize = 16f; setTextColor(text); setPadding(0, pad, 0, 0) })
+        inhalt.addView(TextView(this).apply {
+            this.text = "Antippen zum Festlegen, lange drücken zum Entfernen. Ab Lagerung wird die Pflanze nicht mehr im Kalender gezeigt."
+            textSize = 12f; setTextColor(text2)
+        })
+        for (ph in Phase.values()) {
+            val datum = p.beginn(ph)
+            val zeile = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+            zeile.addView(TextView(this).apply {
+                this.text = "● ${ph.anzeige}"; textSize = 15f; setTextColor(ph.farbe)
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            zeile.addView(Button(this).apply {
+                this.text = datum?.format(NotizDialog.fmt) ?: "festlegen"
+                setOnClickListener {
+                    val v = datum ?: LocalDate.now()
+                    DatePickerDialog(this@PflanzeActivity, { _, j, m, t ->
+                        setzePhase(ph, LocalDate.of(j, m + 1, t))
+                    }, v.year, v.monthValue - 1, v.dayOfMonth).show()
+                }
+                setOnLongClickListener {
+                    if (ph == Phase.WACHSTUM) {
+                        Toast.makeText(this@PflanzeActivity, "Der Wachstumsbeginn wird gebraucht", Toast.LENGTH_SHORT).show()
+                    } else if (datum != null) {
+                        AlertDialog.Builder(this@PflanzeActivity).setTitle("${ph.anzeige}-Datum entfernen?")
+                            .setPositiveButton("Entfernen") { _, _ -> setzePhase(ph, null) }
+                            .setNegativeButton("Abbrechen", null).show()
+                    }
+                    true
+                }
+            }, LinearLayout.LayoutParams((150 * d).toInt(), WRAP_CONTENT))
+            inhalt.addView(zeile)
+        }
+
+        // ---- Notizen
+        inhalt.addView(TextView(this).apply { this.text = "Notizen"; textSize = 16f; setTextColor(text); setPadding(0, pad * 3 / 2, 0, pad / 4) })
+        val schnell = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (na in NotizArt.values()) schnell.addView(Button(this).apply {
+            this.text = na.symbol + if (na == NotizArt.SONSTIGES) "" else ""; textSize = 18f
+            setOnClickListener { NotizDialog.zeige(this@PflanzeActivity, p.name, LocalDate.now(), na) { aufbauen() } }
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        inhalt.addView(schnell)
+        inhalt.addView(TextView(this).apply {
+            this.text = "💧 gegossen · 🧪 gedüngt · ✂️ beschnitten · 📝 sonstiges — Eintrag lange drücken zum Löschen"
+            textSize = 12f; setTextColor(text2)
+        })
+        if (p.notizen.isEmpty()) inhalt.addView(TextView(this).apply {
+            this.text = "Noch keine Notizen"; setTextColor(text2); setPadding(0, pad / 2, 0, 0)
+        })
+        for (n in p.notizen.sortedByDescending { it.tag }) {
+            val ph = p.phaseAm(n.tag)?.let { (x, t) -> " (${x.kurz}$t)" } ?: ""
+            inhalt.addView(TextView(this).apply {
+                this.text = "${n.tag.format(NotizDialog.fmt)}$ph   ${n.art.symbol} ${n.art.anzeige}" + (if (n.text.isNotBlank()) " – ${n.text}" else "")
+                textSize = 15f; setTextColor(text); setPadding(0, pad / 2, 0, pad / 2)
+                setOnLongClickListener {
+                    AlertDialog.Builder(this@PflanzeActivity).setTitle("Notiz löschen?")
+                        .setPositiveButton("Löschen") { _, _ -> Pflanzen.loescheNotiz(this@PflanzeActivity, p.name, n.id); aufbauen() }
+                        .setNegativeButton("Abbrechen", null).show()
+                    true
+                }
+            })
+        }
+
+        // ---- Messungen
+        val anzahl = Messungen.alle(this).count { it.pflanze == p.name }
+        inhalt.addView(Button(this).apply {
+            this.text = "📈 Verlauf ($anzahl Einträge)"
+            setOnClickListener {
+                Pflanzen.waehle(this@PflanzeActivity, p.name)
+                startActivity(Intent(this@PflanzeActivity, VerlaufActivity::class.java))
+            }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad })
+
+        setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(inhalt) })
+    }
+
+    private fun setzePhase(ph: Phase, datum: LocalDate?) {
+        val p = Pflanzen.info(this, name) ?: return
+        val neu = when (ph) {
+            Phase.WACHSTUM -> p.copy(wachstum = datum)
+            Phase.BLUETE -> p.copy(bluete = datum)
+            Phase.TROCKNUNG -> p.copy(trocknung = datum)
+            Phase.LAGERUNG -> p.copy(lagerung = datum)
+        }
+        // Reihenfolge prüfen
+        val folge = Phase.values().mapNotNull { neu.beginn(it) }
+        if (folge.zipWithNext().any { (a, b) -> b.isBefore(a) })
+            Toast.makeText(this, "Hinweis: Die Daten liegen nicht in der Reihenfolge Wachstum → Blüte → Trocknung → Lagerung", Toast.LENGTH_LONG).show()
+        Pflanzen.aendere(this, neu)
+        aufbauen()
+    }
+}

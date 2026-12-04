@@ -16,58 +16,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Liste der Pflanzen und die aktuell gewählte. */
-object Pflanzen {
-    private const val NAME = "pflanzen"
-
-    fun alle(ctx: Context): List<String> {
-        val sp = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
-        val gespeichert = sp.getString("liste", null)?.let { s ->
-            runCatching { JSONArray(s).let { a -> (0 until a.length()).map { a.getString(it) } } }.getOrNull()
-        }
-        if (gespeichert != null) return gespeichert
-        // Erststart / Übernahme aus älterer Version
-        val alt = (Messungen.alle(ctx).map { it.pflanze } + Einstellungen.pflanze(ctx)).distinct()
-        speichere(ctx, alt)
-        return alt
-    }
-
-    private fun speichere(ctx: Context, l: List<String>) =
-        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit()
-            .putString("liste", JSONArray(l).toString()).apply()
-
-    fun aktiv(ctx: Context): String {
-        val a = Einstellungen.pflanze(ctx)
-        val l = alle(ctx)
-        return if (a in l || l.isEmpty()) a else l.first()
-    }
-
-    fun waehle(ctx: Context, n: String) = Einstellungen.setzePflanze(ctx, n)
-
-    fun neu(ctx: Context, n: String): Boolean {
-        val l = alle(ctx)
-        if (n.isBlank() || l.any { it.equals(n, true) }) return false
-        speichere(ctx, l + n); waehle(ctx, n); return true
-    }
-
-    fun umbenennen(ctx: Context, alt: String, neu: String): Boolean {
-        val l = alle(ctx)
-        if (neu.isBlank() || (l.any { it.equals(neu, true) } && !alt.equals(neu, true))) return false
-        speichere(ctx, l.map { if (it == alt) neu else it })
-        Messungen.pflanzeUmbenennen(ctx, alt, neu)
-        if (Einstellungen.pflanze(ctx) == alt) waehle(ctx, neu)
-        return true
-    }
-
-    /** Entfernt die Pflanze samt Messungen und Bildern. */
-    fun loesche(ctx: Context, n: String) {
-        Messungen.alle(ctx).filter { it.pflanze == n }.forEach { Messungen.loesche(ctx, it.id) }
-        val rest = alle(ctx) - n
-        speichere(ctx, rest.ifEmpty { listOf("Pflanze 1") })
-        if (Einstellungen.pflanze(ctx) == n) waehle(ctx, rest.firstOrNull() ?: "Pflanze 1")
-    }
-}
-
 /**
  * Bilder in öffentlichen Ordnern je Pflanze: Bilder/TrichomScope/<Pflanze>/
  * (in der Galerie als eigenes Album sichtbar).

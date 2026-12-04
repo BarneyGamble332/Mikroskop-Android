@@ -77,7 +77,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var balken: android.widget.ProgressBar
     private lateinit var serieKnopf: Button
     // Auto-Serie
-    private val serieZiel = 5
+    private val serieZiel get() = Einstellungen.serieZiel(this)
+    @Volatile private var autoSchwelle = 0.7f
     @Volatile private var serieAktiv = false
     private val serie = ArrayList<Pair<Bitmap, Ergebnis>>()
     @Volatile private var letzteAuto = 0L
@@ -129,6 +130,7 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.messen).setOnClickListener { messen() }
         findViewById<Button>(R.id.laden).setOnClickListener { bildWahl.launch("image/*") }
+        findViewById<TextView>(R.id.kalender).setOnClickListener { startActivity(Intent(this, KalenderActivity::class.java)) }
         findViewById<TextView>(R.id.verlauf).setOnClickListener { startActivity(Intent(this, VerlaufActivity::class.java)) }
         findViewById<Button>(R.id.foto).setOnClickListener { foto() }
         fotoUri = savedInstanceState?.getString("fotoUri")?.let { Uri.parse(it) }
@@ -550,16 +552,19 @@ class MainActivity : AppCompatActivity() {
         grau.release()
         puffer.neu(wert, erzeuge)
         val rel = puffer.relativ(wert)
+        val relS = puffer.relativSitzung(wert)
         val jetzt = SystemClock.elapsedRealtime()
         if (jetzt - letzteBalkenZeit > 100) {
             letzteBalkenZeit = jetzt
+            val schwelle = autoSchwelle
             runOnUiThread {
-                balken.progress = (rel * 100).toInt()
+                // Balken = Schärfe im Vergleich zum schärfsten Bild seit dem Verbinden
+                balken.progress = (relS * 100).toInt()
                 balken.progressTintList = android.content.res.ColorStateList.valueOf(
-                    when { rel >= 0.85f -> 0xFF8BC34A.toInt(); rel >= 0.6f -> 0xFFFFC107.toInt(); else -> 0xFFE53935.toInt() })
+                    when { relS >= schwelle -> 0xFF8BC34A.toInt(); relS >= schwelle * 0.7f -> 0xFFFFC107.toInt(); else -> 0xFFE53935.toInt() })
             }
         }
-        if (serieAktiv) pruefeAuto(rel, jetzt)
+        if (serieAktiv) pruefeAuto(rel, relS, jetzt)
     }
 
     // ------------------------------------------------------------ Auto-Serie
@@ -574,6 +579,7 @@ class MainActivity : AppCompatActivity() {
         }
         synchronized(serie) { serie.clear() }
         letzteAuto = 0L
+        autoSchwelle = Einstellungen.autoSchaerfe(this)
         serieAktiv = true
         zeigeSerieKnopf()
         Toast.makeText(this, "Mikroskop ruhig an die Blüte halten – scharfe Bilder werden automatisch aufgenommen",
@@ -585,8 +591,9 @@ class MainActivity : AppCompatActivity() {
         serieKnopf.text = if (serieAktiv) "■ Serie $n/$serieZiel" else "🎯 Auto-Serie"
     }
 
-    private fun pruefeAuto(rel: Float, jetzt: Long) {
-        if (autoLaeuft || jetzt - letzteAuto < 1200 || puffer.verlaufDauer() < 1500 || rel < 0.85f) return
+    private fun pruefeAuto(rel: Float, relS: Float, jetzt: Long) {
+        // lokal scharf (vs. letzte 10 s) UND absolut scharf (vs. bestes Bild der Sitzung)
+        if (autoLaeuft || jetzt - letzteAuto < 1200 || puffer.verlaufDauer() < 1500 || rel < 0.85f || relS < autoSchwelle) return
         autoLaeuft = true; letzteAuto = jetzt
         // kurz warten und dann das schärfste Bild rund um diesen Moment nehmen
         analyse.postDelayed({ autoAufnahme() }, 250)
@@ -636,10 +643,24 @@ class MainActivity : AppCompatActivity() {
         }
         val dichte = if (!ohneMassstab && flaeche > 0f) n / flaeche else null
         val pflanze = Pflanzen.aktiv(this)
+        // Streuung zwischen den Bildern: 95-%-Bereich des Mittelwerts
+        fun streuung(k: Klasse): String {
+            val werte = liste.filter { it.second.n > 0 }.map { it.second.prozent(k).toDouble() }
+            if (werte.size < 2) return ""
+            val m = werte.average()
+            val sd = kotlin.math.sqrt(werte.sumOf { (it - m) * (it - m) } / (werte.size - 1))
+            val ki = 1.96 * sd / kotlin.math.sqrt(werte.size.toDouble())
+            return " ± %.0f".format(ki)
+        }
+        fun spanne(k: Klasse): String {
+            val w = liste.filter { it.second.n > 0 }.map { it.second.prozent(k) }
+            return if (w.isEmpty()) "" else "%.0f–%.0f %%".format(w.min(), w.max())
+        }
         val text = buildString {
             append("${liste.size} Bilder · $n Köpfe gesamt\n\n")
-            append("klar %.0f %%  ·  milchig %.0f %%  ·  bernstein %.0f %%\n".format(
-                proz(Klasse.KLAR), proz(Klasse.MILCHIG), proz(Klasse.BERNSTEIN)))
+            for (k in Klasse.values())
+                append("${k.anzeige}: ${"%.0f".format(proz(k))} %${streuung(k)}   (Einzelbilder ${spanne(k)})\n")
+            append("\n± = 95-%-Bereich. Ist er groß, mehr Bilder bzw. Stellen messen.\n")
             if (dichte != null) append((if (geschaetzt) "≈ " else "") + "%.0f Köpfe/mm² (%.2f mm² ausgewertet)\n".format(dichte, flaeche))
             append("\nSpeichern für 🌿 $pflanze?")
         }
@@ -747,7 +768,8 @@ class MainActivity : AppCompatActivity() {
                 android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = (8 * d).toInt() })
         }
         for (p in Pflanzen.alle(this)) {
-            chip("🌿 $p", p == aktiv, { Pflanzen.waehle(this, p); zeigePflanzen() }, { pflanzeBearbeiten(p) })
+            val ph = Pflanzen.kurzPhase(this, p)?.let { " · $it" } ?: ""
+            chip("🌿 $p$ph", p == aktiv, { Pflanzen.waehle(this, p); zeigePflanzen() }, { pflanzeBearbeiten(p) })
         }
         chip("＋", false, { neuePflanze() })
     }
@@ -756,8 +778,13 @@ class MainActivity : AppCompatActivity() {
         val feld = EditText(this).apply { hint = "Name, z. B. Sorte oder Nummer"; setSingleLine() }
         AlertDialog.Builder(this).setTitle("Neue Pflanze").setView(feld)
             .setPositiveButton("Anlegen") { _, _ ->
-                if (!Pflanzen.neu(this, feld.text.toString().trim()))
+                val n = feld.text.toString().trim()
+                if (!Pflanzen.neu(this, n)) {
                     Toast.makeText(this, "Name leer oder schon vorhanden", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "Wachstum Tag 1 = heute – im Pflanzenmenü änderbar", Toast.LENGTH_LONG).show()
+                    startActivity(Intent(this, PflanzeActivity::class.java).putExtra(PflanzeActivity.PFLANZE, n))
+                }
                 zeigePflanzen()
             }
             .setNegativeButton("Abbrechen", null).show()
@@ -766,8 +793,10 @@ class MainActivity : AppCompatActivity() {
     private fun pflanzeBearbeiten(p: String) {
         val anzahl = Messungen.alle(this).count { it.pflanze == p }
         AlertDialog.Builder(this).setTitle("🌿 $p")
-            .setItems(arrayOf("Umbenennen", "Löschen")) { _, i ->
+            .setItems(arrayOf("Phasen & Notizen", "Umbenennen", "Löschen")) { _, i ->
                 if (i == 0) {
+                    startActivity(Intent(this, PflanzeActivity::class.java).putExtra(PflanzeActivity.PFLANZE, p))
+                } else if (i == 1) {
                     val feld = EditText(this).apply { setText(p); setSingleLine(); selectAll() }
                     AlertDialog.Builder(this).setTitle("Umbenennen").setView(feld)
                         .setPositiveButton("OK") { _, _ ->

@@ -36,8 +36,13 @@ schwanken. Am genauesten: Fokus-/Zoomrad markieren und immer gleich einstellen.
 MESSEN und der Knopf am Mikroskop nehmen automatisch das **schärfste Bild der letzten 3 Sekunden**.
 
 **🎯 Auto-Serie**: Mikroskop an die Blüte halten – die App löst selbst aus, sobald ein scharfes Bild mit
-genug Köpfen kommt (vibriert), sammelt 5 Bilder und fasst sie zu einer Messung zusammen. Alle Bilder
+genug Köpfen kommt (vibriert), sammelt 8 Bilder (einstellbar) und fasst sie zu einer Messung zusammen. Alle Bilder
 landen im Ordner der Pflanze (`Serie_…_1.jpg` usw.).
+
+**📅 Kalender & Pflanzenmenü**: Jede Pflanze hat Phasen mit eigenem „Tag 1“ (Wachstum → Blüte →
+Trocknung → Lagerung) und Notizen (💧 gegossen, 🧪 gedüngt, ✂️ beschnitten, 📝 frei). Pflanze in der Leiste
+lange drücken → „Phasen & Notizen“. Der Kalender zeigt je Tag z. B. „Gori B23“ (Blüte Tag 23) sowie Notizen,
+🔬 Messungen und 📷 Fotos. Ab Lagerung erscheint die Pflanze nicht mehr im Kalender.
 
 Kreisfarben: blau = klar · weiß = milchig · orange = bernstein.
 

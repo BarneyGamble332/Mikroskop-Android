@@ -43,8 +43,19 @@ object Einstellungen {
             .apply()
     }
 
-    fun zuruecksetzen(ctx: Context) =
-        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().clear().apply()
+    /** setzt nur die Erkennungsregler zurück (Maßstab, Pflanze usw. bleiben) */
+    fun zuruecksetzen(ctx: Context) {
+        val e = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit()
+        listOf("kopfGroesse", "schwelle", "schaerfe", "minRund", "milchL", "milchKontrast", "amberB",
+            "schaerfeFilter", "serieZiel", "autoSchaerfe").forEach { e.remove(it) }
+        e.apply()
+    }
+
+    fun serieZiel(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getInt("serieZiel", 8)
+    fun setzeSerieZiel(ctx: Context, n: Int) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putInt("serieZiel", n).apply()
+    /** Mindestschärfe relativ zum schärfsten Bild der Sitzung (0..1) für die Auto-Serie */
+    fun autoSchaerfe(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getFloat("autoSchaerfe", 0.7f)
+    fun setzeAutoSchaerfe(ctx: Context, v: Float) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putFloat("autoSchaerfe", v).apply()
 
     fun pflanze(ctx: Context): String =
         ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getString("pflanze", "Pflanze 1") ?: "Pflanze 1"

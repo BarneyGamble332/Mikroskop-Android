@@ -26,6 +26,8 @@ class SchaerfePuffer(
 
     private val kandidaten = ArrayList<Kandidat>()
     private val verlauf = ArrayDeque<Pair<Long, Float>>()
+    /** schärfster Wert seit dem Verbinden (absoluter Vergleich gegen "alles unscharf") */
+    private var sitzungsMax = 0f
 
     companion object {
         /** gray: 8-Bit-Graubild beliebiger Größe */
@@ -58,6 +60,7 @@ class SchaerfePuffer(
     fun neu(wert: Float, erzeugeBild: () -> Bitmap?) {
         val jetzt = SystemClock.elapsedRealtime()
         verlauf.addLast(jetzt to wert)
+        if (wert > sitzungsMax) sitzungsMax = wert
         while (verlauf.isNotEmpty() && jetzt - verlauf.first().first > vergleichMs) verlauf.removeFirst()
         kandidaten.removeAll { jetzt - it.zeit > fensterMs }
         val schlechtester = kandidaten.minByOrNull { it.wert }
@@ -90,6 +93,10 @@ class SchaerfePuffer(
         return verlauf.last().first - verlauf.first().first
     }
 
+    /** Schärfe relativ zum schärfsten Bild der ganzen Sitzung (0..1). */
     @Synchronized
-    fun leeren() { kandidaten.clear(); verlauf.clear() }
+    fun relativSitzung(wert: Float): Float = if (sitzungsMax <= 0f) 0f else (wert / sitzungsMax).coerceIn(0f, 1f)
+
+    @Synchronized
+    fun leeren() { kandidaten.clear(); verlauf.clear(); sitzungsMax = 0f }
 }
