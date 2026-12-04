@@ -72,6 +72,16 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var superAktiv = false
     @Volatile private var letztesBmp: Bitmap? = null
     private lateinit var bildanzeige: ImageView
+    private val puffer = SchaerfePuffer()
+    @Volatile private var letzteBalkenZeit = 0L
+    private lateinit var balken: android.widget.ProgressBar
+    private lateinit var serieKnopf: Button
+    // Auto-Serie
+    private val serieZiel = 5
+    @Volatile private var serieAktiv = false
+    private val serie = ArrayList<Pair<Bitmap, Ergebnis>>()
+    @Volatile private var letzteAuto = 0L
+    @Volatile private var autoLaeuft = false
     private var kameraHandler: Handler? = null
     private var kameraThread: HandlerThread? = null
 
@@ -99,6 +109,9 @@ class MainActivity : AppCompatActivity() {
         hinweis = findViewById(R.id.hinweis)
         liveSchalter = findViewById(R.id.live)
         bildanzeige = findViewById(R.id.bildanzeige)
+        balken = findViewById(R.id.schaerfeBalken)
+        serieKnopf = findViewById(R.id.serie)
+        serieKnopf.setOnClickListener { schalteSerie() }
         ContextCompat.registerReceiver(this, usbErlaubnis, IntentFilter(AKTION_USB_ERLAUBNIS), ContextCompat.RECEIVER_NOT_EXPORTED)
 
         vorschau.holder.addCallback(object : SurfaceHolder.Callback {
@@ -208,6 +221,9 @@ class MainActivity : AppCompatActivity() {
                 letztesBmp = bmp
                 bildB = bmp.width; bildH = bmp.height
                 bildZeit = SystemClock.elapsedRealtime()
+                val rgba = Mat(); Utils.bitmapToMat(bmp, rgba)
+                val grau = Mat(); Imgproc.cvtColor(rgba, grau, Imgproc.COLOR_RGBA2GRAY); rgba.release()
+                bewerteBild(grau) { bmp }
                 runOnUiThread {
                     if (superAktiv) {
                         rahmen.setzeVerhaeltnis(bmp.width, bmp.height)
@@ -286,6 +302,7 @@ class MainActivity : AppCompatActivity() {
             bildB = w; bildH = h
         }
         bildZeit = SystemClock.elapsedRealtime()
+        bewerteNv21(b, w, h)
     }
 
     private fun zeigeDiagnose() {
@@ -366,6 +383,8 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 bildZeit = SystemClock.elapsedRealtime()
+                val kopie = synchronized(sperre) { bild }
+                if (kopie != null && bildB * bildH * 3 / 2 == kopie.size) bewerteNv21(kopie, bildB, bildH)
             }, UVCCamera.PIXEL_FORMAT_NV21)
             verbunden = true
             runOnUiThread {
@@ -428,6 +447,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun verbindungWeg() {
+        if (serieAktiv) { serieAktiv = false; zeigeSerieKnopf() }
+        puffer.leeren()
+        balken.progress = 0
         hinweis.visibility = View.VISIBLE
         status.text = "Kein Mikroskop verbunden"
         overlay.zeige(null)
@@ -462,7 +484,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Kopie des letzten Kamerabilds als RGB-Mat (oder null). */
+    private fun alsMat(b: Bitmap): Mat {
+        val rgba = Mat(); Utils.bitmapToMat(b, rgba)
+        val rgb = Mat(); Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB)
+        rgba.release()
+        return rgb
+    }
+
     private fun aktuellesBild(): Mat? {
+        // schärfstes Bild der letzten Sekunde statt des zufällig letzten
+        puffer.bestes(1000)?.let { return alsMat(it.bmp) }
         if (superAktiv) {
             val b = letztesBmp ?: return null
             val rgba = Mat(); Utils.bitmapToMat(b, rgba)
@@ -500,6 +531,162 @@ class MainActivity : AppCompatActivity() {
         t(R.id.w_n, "Köpfe", null)
     }
 
+    // ------------------------------------------------------------ Schärfe je Kamerabild
+    private fun bewerteNv21(b: ByteArray, w: Int, h: Int) {
+        val yuv = Mat(h * 3 / 2, w, CvType.CV_8UC1); yuv.put(0, 0, b)
+        val grau = yuv.submat(0, h, 0, w).clone()
+        bewerteBild(grau) {
+            val rgba = Mat(); Imgproc.cvtColor(yuv, rgba, Imgproc.COLOR_YUV2RGBA_NV21)
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            Utils.matToBitmap(rgba, bmp); rgba.release()
+            bmp
+        }
+        yuv.release()
+    }
+
+    /** grau wird freigegeben. erzeuge liefert das Bild nur, wenn es in den Schärfe-Puffer kommt. */
+    private fun bewerteBild(grau: Mat, erzeuge: () -> Bitmap?) {
+        val wert = runCatching { SchaerfePuffer.bewerte(grau) }.getOrDefault(0f)
+        grau.release()
+        puffer.neu(wert, erzeuge)
+        val rel = puffer.relativ(wert)
+        val jetzt = SystemClock.elapsedRealtime()
+        if (jetzt - letzteBalkenZeit > 100) {
+            letzteBalkenZeit = jetzt
+            runOnUiThread {
+                balken.progress = (rel * 100).toInt()
+                balken.progressTintList = android.content.res.ColorStateList.valueOf(
+                    when { rel >= 0.85f -> 0xFF8BC34A.toInt(); rel >= 0.6f -> 0xFFFFC107.toInt(); else -> 0xFFE53935.toInt() })
+            }
+        }
+        if (serieAktiv) pruefeAuto(rel, jetzt)
+    }
+
+    // ------------------------------------------------------------ Auto-Serie
+    private fun schalteSerie() {
+        if (serieAktiv) {
+            serieAktiv = false
+            if (synchronized(serie) { serie.isNotEmpty() }) beendeSerie() else zeigeSerieKnopf()
+            return
+        }
+        if (!verbunden) {
+            Toast.makeText(this, "Kein Mikroskop verbunden", Toast.LENGTH_SHORT).show(); return
+        }
+        synchronized(serie) { serie.clear() }
+        letzteAuto = 0L
+        serieAktiv = true
+        zeigeSerieKnopf()
+        Toast.makeText(this, "Mikroskop ruhig an die Blüte halten – scharfe Bilder werden automatisch aufgenommen",
+            Toast.LENGTH_LONG).show()
+    }
+
+    private fun zeigeSerieKnopf() {
+        val n = synchronized(serie) { serie.size }
+        serieKnopf.text = if (serieAktiv) "■ Serie $n/$serieZiel" else "🎯 Auto-Serie"
+    }
+
+    private fun pruefeAuto(rel: Float, jetzt: Long) {
+        if (autoLaeuft || jetzt - letzteAuto < 1200 || puffer.verlaufDauer() < 1500 || rel < 0.85f) return
+        autoLaeuft = true; letzteAuto = jetzt
+        // kurz warten und dann das schärfste Bild rund um diesen Moment nehmen
+        analyse.postDelayed({ autoAufnahme() }, 250)
+    }
+
+    private fun autoAufnahme() {
+        try {
+            if (!serieAktiv) return
+            val k = puffer.bestes(600) ?: return
+            if (synchronized(serie) { serie.any { it.first === k.bmp } }) return
+            val rgb = alsMat(k.bmp)
+            val e = runCatching { Detector.analysiere(rgb, Einstellungen.lade(this), mitMaske = true) }.getOrNull()
+            rgb.release()
+            if (e == null || e.n < 10 || e.scharfAnteil < 0.08f) return
+            val anzahl = synchronized(serie) { serie.add(k.bmp to e); serie.size }
+            vibriere()
+            Diagnose.log("Auto-Serie: Bild $anzahl mit ${e.n} Köpfen")
+            runOnUiThread {
+                zeigeSerieKnopf()
+                if (anzahl >= serieZiel && serieAktiv) { serieAktiv = false; beendeSerie() }
+            }
+        } finally { autoLaeuft = false }
+    }
+
+    private fun vibriere() {
+        runCatching {
+            val v = if (Build.VERSION.SDK_INT >= 31)
+                (getSystemService(VIBRATOR_MANAGER_SERVICE) as android.os.VibratorManager).defaultVibrator
+            else getSystemService(VIBRATOR_SERVICE) as android.os.Vibrator
+            v.vibrate(android.os.VibrationEffect.createOneShot(60, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+        }
+    }
+
+    private fun beendeSerie() {
+        zeigeSerieKnopf()
+        val liste = synchronized(serie) { serie.toList() }
+        if (liste.isEmpty()) return
+        val n = liste.sumOf { it.second.n }
+        fun summe(k: Klasse) = liste.sumOf { it.second.anzahl(k) }
+        fun proz(k: Klasse) = if (n == 0) 0f else 100f * summe(k) / n
+        var flaeche = 0f; var geschaetzt = false; var ohneMassstab = false
+        for ((_, e) in liste) {
+            val w = Massstab.wirksam(this, e)
+            val f = Massstab.flaeche(e, w.mmBreite)
+            if (f == null) ohneMassstab = true else flaeche += f
+            if (w.geschaetzt) geschaetzt = true
+        }
+        val dichte = if (!ohneMassstab && flaeche > 0f) n / flaeche else null
+        val pflanze = Pflanzen.aktiv(this)
+        val text = buildString {
+            append("${liste.size} Bilder · $n Köpfe gesamt\n\n")
+            append("klar %.0f %%  ·  milchig %.0f %%  ·  bernstein %.0f %%\n".format(
+                proz(Klasse.KLAR), proz(Klasse.MILCHIG), proz(Klasse.BERNSTEIN)))
+            if (dichte != null) append((if (geschaetzt) "≈ " else "") + "%.0f Köpfe/mm² (%.2f mm² ausgewertet)\n".format(dichte, flaeche))
+            append("\nSpeichern für 🌿 $pflanze?")
+        }
+        AlertDialog.Builder(this).setTitle("🎯 Auto-Serie fertig").setMessage(text)
+            .setPositiveButton("Speichern") { _, _ -> speichereSerie(liste, pflanze, dichte, flaeche, geschaetzt) }
+            .setNegativeButton("Verwerfen") { _, _ -> synchronized(serie) { serie.clear() } }
+            .setCancelable(false).show()
+    }
+
+    private fun speichereSerie(liste: List<Pair<Bitmap, Ergebnis>>, pflanze: String, dichte: Float?, flaeche: Float, geschaetzt: Boolean) {
+        status.text = "Speichere Serie …"
+        analyse.post {
+            val id = System.currentTimeMillis()
+            val basis = Bildablage.dateiname("Serie", id).removeSuffix(".jpg")
+            val uris = ArrayList<String>()
+            var bestesM = ""; var bestesO = ""
+            val bester = liste.maxByOrNull { it.second.n }
+            liste.forEachIndexed { i, (bmp, e) ->
+                val markiert = Zeichnen.markiert(bmp, e)
+                val m = Bildablage.speichere(this, pflanze, "${basis}_${i + 1}.jpg", markiert, 90)?.toString() ?: ""
+                val o = Bildablage.speichere(this, pflanze, "${basis}_${i + 1}_original.jpg", bmp, 95)?.toString() ?: ""
+                markiert.recycle()
+                if (bmp === bester?.first) { bestesM = m; bestesO = o } else { uris.add(m); uris.add(o) }
+            }
+            val n = liste.sumOf { it.second.n }
+            // erste Messung nach dem Kalibrieren: Referenz-Kopfgröße für die Zoomerkennung
+            if (Massstab.mmBreite(this) > 0f && Massstab.kopfRef(this) == 0f)
+                bester?.second?.let { e -> Massstab.kopfAnteil(e)?.let { Massstab.setzeKopfRef(this, it) } }
+            Messungen.neu(this, Messung(
+                id = id, zeit = id, pflanze = pflanze, n = n,
+                klar = liste.sumOf { it.second.anzahl(Klasse.KLAR) },
+                milchig = liste.sumOf { it.second.anzahl(Klasse.MILCHIG) },
+                bernstein = liste.sumOf { it.second.anzahl(Klasse.BERNSTEIN) },
+                bild = bestesM, original = bestesO, notiz = "Auto-Serie aus ${liste.size} Bildern",
+                dichte = dichte ?: -1f, flaecheMm2 = if (dichte != null) flaeche else -1f,
+                kopfUm = if (geschaetzt) -1f else bester?.second?.let { Massstab.kopfUm(it, Massstab.mmBreite(this)) } ?: -1f,
+                weitere = uris.filter { it.isNotBlank() },
+            ))
+            synchronized(serie) { serie.clear() }
+            runOnUiThread {
+                status.text = "Mikroskop verbunden"
+                Toast.makeText(this, "Serie gespeichert in Bilder/${Bildablage.HAUPTORDNER}/${Bildablage.ordnerName(pflanze)}",
+                    Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     // ------------------------------------------------------------ Messen / Laden
     private fun messen() {
         if (!verbunden) {
@@ -507,7 +694,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         analyse.post {
-            val rgb = aktuellesBild()
+            val bester = puffer.bestes(3000)
+            val rgb = bester?.let { alsMat(it.bmp) } ?: aktuellesBild()
             if (rgb == null) {
                 runOnUiThread { Toast.makeText(this, "Noch kein Kamerabild", Toast.LENGTH_SHORT).show() }
                 return@post
@@ -516,6 +704,9 @@ class MainActivity : AppCompatActivity() {
             val rgba = Mat(); Imgproc.cvtColor(rgb, rgba, Imgproc.COLOR_RGB2RGBA)
             Utils.matToBitmap(rgba, bmp)
             rgb.release(); rgba.release()
+            if (bester != null) runOnUiThread {
+                Toast.makeText(this, "Schärfstes Bild der letzten 3 Sekunden", Toast.LENGTH_SHORT).show()
+            }
             val f = File(cacheDir, "aufnahme.jpg")
             FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
             bmp.recycle()

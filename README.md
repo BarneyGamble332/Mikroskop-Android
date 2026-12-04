@@ -32,6 +32,13 @@ mit einer Referenz (erste gespeicherte Messung nach dem Kalibrieren). Weicht sie
 Optional (⚙) passt sie den Maßstab automatisch an – das ist eine Schätzung, da Kopfgrößen auch je Sorte und Reife
 schwanken. Am genauesten: Fokus-/Zoomrad markieren und immer gleich einstellen.
 
+**Schärfe**: Die App bewertet jedes Kamerabild (Balken unter der Statuszeile: grün = scharf).
+MESSEN und der Knopf am Mikroskop nehmen automatisch das **schärfste Bild der letzten 3 Sekunden**.
+
+**🎯 Auto-Serie**: Mikroskop an die Blüte halten – die App löst selbst aus, sobald ein scharfes Bild mit
+genug Köpfen kommt (vibriert), sammelt 5 Bilder und fasst sie zu einer Messung zusammen. Alle Bilder
+landen im Ordner der Pflanze (`Serie_…_1.jpg` usw.).
+
 Kreisfarben: blau = klar · weiß = milchig · orange = bernstein.
 
 ## Wie die Erkennung arbeitet

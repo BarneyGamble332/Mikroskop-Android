@@ -68,7 +68,11 @@ data class Messung(
     val flaecheMm2: Float = -1f,
     /** Median-Kopfdurchmesser in µm (−1 = ohne Maßstab) */
     val kopfUm: Float = -1f,
+    /** weitere Bilder (Auto-Serie): markierte und Originale */
+    val weitere: List<String> = emptyList(),
 ) {
+    /** alle Bilder dieses Eintrags */
+    val alleBilder get() = (listOf(bild, original) + weitere).filter { it.isNotBlank() }
     val istFoto get() = typ == "foto"
     fun prozent(x: Int) = if (n == 0) 0f else 100f * x / n
 
@@ -76,6 +80,7 @@ data class Messung(
         put("id", id); put("zeit", zeit); put("pflanze", pflanze)
         put("n", n); put("klar", klar); put("milchig", milchig); put("bernstein", bernstein)
         put("bild", bild); put("notiz", notiz); put("typ", typ); put("original", original)
+        put("weitere", org.json.JSONArray(weitere))
         put("dichte", dichte.toDouble()); put("flaeche", flaecheMm2.toDouble()); put("kopfUm", kopfUm.toDouble())
     }
 
@@ -87,6 +92,7 @@ data class Messung(
             o.optString("typ", "messung"), o.optString("original"),
             o.optDouble("dichte", -1.0).toFloat(), o.optDouble("flaeche", -1.0).toFloat(),
             o.optDouble("kopfUm", -1.0).toFloat(),
+            o.optJSONArray("weitere")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
         )
     }
 }
@@ -110,7 +116,7 @@ object Messungen {
 
     fun loesche(ctx: Context, id: Long) {
         val rest = alle(ctx).filter { m ->
-            if (m.id == id) { Bildablage.loesche(ctx, m.bild); Bildablage.loesche(ctx, m.original); false } else true
+            if (m.id == id) { m.alleBilder.forEach { Bildablage.loesche(ctx, it) }; false } else true
         }
         schreibe(ctx, rest)
     }
@@ -123,7 +129,7 @@ object Messungen {
     fun pflanzeUmbenennen(ctx: Context, alt: String, neu: String) {
         schreibe(ctx, alle(ctx).map { m ->
             if (m.pflanze != alt) m else {
-                Bildablage.verschiebe(ctx, m.bild, neu); Bildablage.verschiebe(ctx, m.original, neu)
+                m.alleBilder.forEach { Bildablage.verschiebe(ctx, it, neu) }
                 m.copy(pflanze = neu)
             }
         })

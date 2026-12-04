@@ -83,7 +83,7 @@ class VerlaufActivity : AppCompatActivity() {
                         } else AlertDialog.Builder(this).setTitle("Zuordnen zu …")
                             .setItems(andere.map { "🌿 $it" }.toTypedArray()) { _, j ->
                                 val ziel = andere[j]
-                                Bildablage.verschiebe(this, m.bild, ziel); Bildablage.verschiebe(this, m.original, ziel)
+                                m.alleBilder.forEach { Bildablage.verschiebe(this, it, ziel) }
                                 Messungen.aendere(this, m.copy(pflanze = ziel))
                                 fuelleAuswahl()
                             }.show()

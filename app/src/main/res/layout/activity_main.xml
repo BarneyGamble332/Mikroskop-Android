@@ -64,6 +64,16 @@
         android:textColor="@color/text2"
         android:textSize="13sp" />
 
+    <ProgressBar
+        android:id="@+id/schaerfeBalken"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="6dp"
+        android:max="100"
+        android:progress="0"
+        android:paddingHorizontal="12dp"
+        android:layout_marginBottom="4dp" />
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -153,13 +163,28 @@
             android:text="📷 Foto" />
     </LinearLayout>
 
-    <androidx.appcompat.widget.SwitchCompat
-        android:id="@+id/live"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:checked="true"
-        android:paddingHorizontal="14dp"
-        android:paddingBottom="8dp"
-        android:text="Live-Erkennung im Bild"
-        android:textColor="@color/text2" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="10dp"
+        android:paddingBottom="8dp">
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/live"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:checked="true"
+            android:paddingStart="4dp"
+            android:text="Live-Erkennung"
+            android:textColor="@color/text2" />
+
+        <Button
+            android:id="@+id/serie"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="🎯 Auto-Serie" />
+    </LinearLayout>
 </LinearLayout>
