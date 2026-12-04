@@ -471,7 +471,8 @@ class MainActivity : AppCompatActivity() {
         override fun run() {
             if (!laeuft) return
             val start = SystemClock.elapsedRealtime()
-            if (verbunden && liveSchalter.isChecked && start - bildZeit < 2000) {
+            // Während der Papier-Messung keine Live-Erkennung – erst beim Auswerten des Fotos
+            if (verbunden && liveSchalter.isChecked && !papierAktiv && start - bildZeit < 2000) {
                 val rgb = aktuellesBild()
                 if (rgb != null) {
                     val p = Einstellungen.lade(this@MainActivity).copy(maxKante = 800)
@@ -731,11 +732,14 @@ class MainActivity : AppCompatActivity() {
     private fun zeigePapierZustand() {
         val messKnopf = findViewById<Button>(R.id.messen)
         if (papierAktiv) {
+            overlay.zeige(null); zeigeWerte(null)
+            liveSchalter.isEnabled = false
             papierKnopf.text = "■ Papier ${papierListe.size}/$papierZiel"
             messKnopf.text = "AUFNEHMEN\nProbe ${papierListe.size + 1}/$papierZiel"
             messKnopf.textSize = 15f
             status.text = papierHinweis() + "Probe auflegen, scharf stellen, AUFNEHMEN – oder „Bild laden“"
         } else {
+            liveSchalter.isEnabled = true
             papierKnopf.text = "📄 Papier"
             messKnopf.text = "MESSEN"
             messKnopf.textSize = 18f
