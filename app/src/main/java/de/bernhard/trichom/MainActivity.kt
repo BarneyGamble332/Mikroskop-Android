@@ -83,6 +83,12 @@ class MainActivity : AppCompatActivity() {
     private val serie = ArrayList<Pair<Bitmap, Ergebnis>>()
     @Volatile private var letzteAuto = 0L
     @Volatile private var autoLaeuft = false
+    // Papier-Messung
+    private lateinit var papierKnopf: Button
+    @Volatile private var papierAktiv = false
+    private var papierPflanze = ""
+    private var papierZiel = 3
+    private val papierListe = ArrayList<Pair<Bitmap, Ergebnis>>()
     private var kameraHandler: Handler? = null
     private var kameraThread: HandlerThread? = null
 
@@ -113,6 +119,8 @@ class MainActivity : AppCompatActivity() {
         balken = findViewById(R.id.schaerfeBalken)
         serieKnopf = findViewById(R.id.serie)
         serieKnopf.setOnClickListener { schalteSerie() }
+        papierKnopf = findViewById(R.id.papier)
+        papierKnopf.setOnClickListener { schaltePapier() }
         ContextCompat.registerReceiver(this, usbErlaubnis, IntentFilter(AKTION_USB_ERLAUBNIS), ContextCompat.RECEIVER_NOT_EXPORTED)
 
         vorschau.holder.addCallback(object : SurfaceHolder.Callback {
@@ -474,7 +482,7 @@ class MainActivity : AppCompatActivity() {
                         val w = Massstab.wirksam(this@MainActivity, e)
                         val d = Massstab.dichte(e, w.mmBreite)
                         val z = w.zoomFaktor
-                        status.text = "Mikroskop verbunden · scharf: %.0f %%".format(e.scharfAnteil * 100) +
+                        status.text = papierHinweis() + "Mikroskop verbunden · scharf: %.0f %%".format(e.scharfAnteil * 100) +
                             (if (d != null) " · ${if (w.geschaetzt) "≈" else ""}%.0f Köpfe/mm²".format(d) else "") +
                             (if (z != null && kotlin.math.abs(z - 1f) > Massstab.TOLERANZ) " · ⚠ Zoom %.1f×".format(z) else "")
                     }
@@ -630,6 +638,13 @@ class MainActivity : AppCompatActivity() {
     private fun beendeSerie() {
         zeigeSerieKnopf()
         val liste = synchronized(serie) { serie.toList() }
+        zeigeZusammenfassung(liste, "🎯 Auto-Serie fertig", "Bilder", "Serie", "Auto-Serie aus ${liste.size} Bildern",
+            Pflanzen.aktiv(this)) { synchronized(serie) { serie.clear() } }
+    }
+
+    /** Zusammenfassung mehrerer Bilder (Auto-Serie oder Papier-Proben) mit Streuung; speichert als eine Messung. */
+    private fun zeigeZusammenfassung(liste: List<Pair<Bitmap, Ergebnis>>, titel: String, einheit: String,
+                                     dateiArt: String, notiz: String, pflanze: String, verworfen: () -> Unit) {
         if (liste.isEmpty()) return
         val n = liste.sumOf { it.second.n }
         fun summe(k: Klasse) = liste.sumOf { it.second.anzahl(k) }
@@ -642,7 +657,6 @@ class MainActivity : AppCompatActivity() {
             if (w.geschaetzt) geschaetzt = true
         }
         val dichte = if (!ohneMassstab && flaeche > 0f) n / flaeche else null
-        val pflanze = Pflanzen.aktiv(this)
         // Streuung zwischen den Bildern: 95-%-Bereich des Mittelwerts
         fun streuung(k: Klasse): String {
             val werte = liste.filter { it.second.n > 0 }.map { it.second.prozent(k).toDouble() }
@@ -657,24 +671,26 @@ class MainActivity : AppCompatActivity() {
             return if (w.isEmpty()) "" else "%.0f–%.0f %%".format(w.min(), w.max())
         }
         val text = buildString {
-            append("${liste.size} Bilder · $n Köpfe gesamt\n\n")
+            append("${liste.size} $einheit · $n Köpfe gesamt\n\n")
             for (k in Klasse.values())
-                append("${k.anzeige}: ${"%.0f".format(proz(k))} %${streuung(k)}   (Einzelbilder ${spanne(k)})\n")
-            append("\n± = 95-%-Bereich. Ist er groß, mehr Bilder bzw. Stellen messen.\n")
+                append("${k.anzeige}: ${"%.0f".format(proz(k))} %${streuung(k)}   (einzeln ${spanne(k)})\n")
+            append("\n± = 95-%-Bereich. Ist er groß, mehr Proben bzw. Stellen messen.\n")
+            if (dichte == null) append("\n📏 Ohne Maßstab keine Köpfe/mm² – einmal mit Millimeterpapier kalibrieren.\n")
             if (dichte != null) append((if (geschaetzt) "≈ " else "") + "%.0f Köpfe/mm² (%.2f mm² ausgewertet)\n".format(dichte, flaeche))
             append("\nSpeichern für 🌿 $pflanze?")
         }
-        AlertDialog.Builder(this).setTitle("🎯 Auto-Serie fertig").setMessage(text)
-            .setPositiveButton("Speichern") { _, _ -> speichereSerie(liste, pflanze, dichte, flaeche, geschaetzt) }
-            .setNegativeButton("Verwerfen") { _, _ -> synchronized(serie) { serie.clear() } }
+        AlertDialog.Builder(this).setTitle(titel).setMessage(text)
+            .setPositiveButton("Speichern") { _, _ -> speichereSerie(liste, pflanze, dichte, flaeche, geschaetzt, dateiArt, notiz) }
+            .setNegativeButton("Verwerfen") { _, _ -> verworfen() }
             .setCancelable(false).show()
     }
 
-    private fun speichereSerie(liste: List<Pair<Bitmap, Ergebnis>>, pflanze: String, dichte: Float?, flaeche: Float, geschaetzt: Boolean) {
-        status.text = "Speichere Serie …"
+    private fun speichereSerie(liste: List<Pair<Bitmap, Ergebnis>>, pflanze: String, dichte: Float?, flaeche: Float,
+                               geschaetzt: Boolean, dateiArt: String = "Serie", notizText: String = "") {
+        status.text = "Speichere …"
         analyse.post {
             val id = System.currentTimeMillis()
-            val basis = Bildablage.dateiname("Serie", id).removeSuffix(".jpg")
+            val basis = Bildablage.dateiname(dateiArt, id).removeSuffix(".jpg")
             val uris = ArrayList<String>()
             var bestesM = ""; var bestesO = ""
             val bester = liste.maxByOrNull { it.second.n }
@@ -694,7 +710,7 @@ class MainActivity : AppCompatActivity() {
                 klar = liste.sumOf { it.second.anzahl(Klasse.KLAR) },
                 milchig = liste.sumOf { it.second.anzahl(Klasse.MILCHIG) },
                 bernstein = liste.sumOf { it.second.anzahl(Klasse.BERNSTEIN) },
-                bild = bestesM, original = bestesO, notiz = "Auto-Serie aus ${liste.size} Bildern",
+                bild = bestesM, original = bestesO, notiz = notizText,
                 dichte = dichte ?: -1f, flaecheMm2 = if (dichte != null) flaeche else -1f,
                 kopfUm = if (geschaetzt) -1f else bester?.second?.let { Massstab.kopfUm(it, Massstab.mmBreite(this)) } ?: -1f,
                 weitere = uris.filter { it.isNotBlank() },
@@ -702,14 +718,123 @@ class MainActivity : AppCompatActivity() {
             synchronized(serie) { serie.clear() }
             runOnUiThread {
                 status.text = "Mikroskop verbunden"
-                Toast.makeText(this, "Serie gespeichert in Bilder/${Bildablage.HAUPTORDNER}/${Bildablage.ordnerName(pflanze)}",
+                Toast.makeText(this, "Gespeichert in Bilder/${Bildablage.HAUPTORDNER}/${Bildablage.ordnerName(pflanze)}",
                     Toast.LENGTH_LONG).show()
             }
         }
     }
 
+    // ------------------------------------------------------------ Papier-Messung (Proben auf Millimeterpapier)
+    private fun papierHinweis() =
+        if (papierAktiv) "📄 Probe ${papierListe.size + 1}/$papierZiel · 🌿 $papierPflanze\n" else ""
+
+    private fun zeigePapierZustand() {
+        val messKnopf = findViewById<Button>(R.id.messen)
+        if (papierAktiv) {
+            papierKnopf.text = "■ Papier ${papierListe.size}/$papierZiel"
+            messKnopf.text = "AUFNEHMEN\nProbe ${papierListe.size + 1}/$papierZiel"
+            messKnopf.textSize = 15f
+            status.text = papierHinweis() + "Probe auflegen, scharf stellen, dann AUFNEHMEN"
+        } else {
+            papierKnopf.text = "📄 Papier"
+            messKnopf.text = "MESSEN"
+            messKnopf.textSize = 18f
+        }
+    }
+
+    private fun schaltePapier() {
+        if (papierAktiv) {
+            val b = AlertDialog.Builder(this).setTitle("Papier-Messung beenden?")
+            if (papierListe.isNotEmpty()) b.setPositiveButton("Auswerten (${papierListe.size} Proben)") { _, _ -> beendePapier() }
+            b.setNegativeButton("Verwerfen") { _, _ -> papierAktiv = false; papierListe.clear(); zeigePapierZustand() }
+                .setNeutralButton("Weiter messen", null).show()
+            return
+        }
+        if (serieAktiv) { serieAktiv = false; zeigeSerieKnopf() }
+        val pflanzen = Pflanzen.infos(this).filter { it.phaseAm(java.time.LocalDate.now())?.first != Phase.LAGERUNG }
+            .map { it.name }.ifEmpty { Pflanzen.alle(this) }
+        val vorwahl = pflanzen.indexOf(Pflanzen.aktiv(this)).coerceAtLeast(0)
+        var wahl = vorwahl
+        AlertDialog.Builder(this).setTitle("📄 Papier-Messung – Pflanze")
+            .setSingleChoiceItems(pflanzen.map { "🌿 $it" }.toTypedArray(), vorwahl) { _, i -> wahl = i }
+            .setPositiveButton("Weiter") { _, _ ->
+                val anzahlen = arrayOf(1, 2, 3, 4, 5, 6, 8, 10)
+                var z = 2
+                AlertDialog.Builder(this).setTitle("Wie viele Proben?")
+                    .setSingleChoiceItems(anzahlen.map { "$it" }.toTypedArray(), z) { _, i -> z = i }
+                    .setPositiveButton("Start") { _, _ ->
+                        papierPflanze = pflanzen[wahl]
+                        Pflanzen.waehle(this, papierPflanze); zeigePflanzen()
+                        papierZiel = anzahlen[z]
+                        papierListe.clear()
+                        papierAktiv = true
+                        zeigePapierZustand()
+                    }
+                    .setNegativeButton("Abbrechen", null).show()
+            }
+            .setNegativeButton("Abbrechen", null).show()
+    }
+
+    private fun papierAufnahme() {
+        if (!verbunden) { Toast.makeText(this, "Kein Mikroskop verbunden", Toast.LENGTH_SHORT).show(); return }
+        status.text = papierHinweis() + "Werte aus …"
+        analyse.post {
+            val k = puffer.bestes(2000)
+            val bmp = k?.bmp ?: run {
+                val rgb = aktuellesBild() ?: return@post
+                val rgba = Mat(); Imgproc.cvtColor(rgb, rgba, Imgproc.COLOR_RGB2RGBA)
+                val b = Bitmap.createBitmap(rgb.cols(), rgb.rows(), Bitmap.Config.ARGB_8888)
+                Utils.matToBitmap(rgba, b); rgb.release(); rgba.release(); b
+            }
+            val rgb = alsMat(bmp)
+            val e = runCatching { Detector.analysiere(rgb, Einstellungen.lade(this), mitMaske = true) }.getOrNull()
+            rgb.release()
+            if (e == null) { runOnUiThread { status.text = papierHinweis() + "Auswertung fehlgeschlagen" }; return@post }
+            val markiert = Zeichnen.markiert(bmp, e)
+            runOnUiThread { zeigeProbe(bmp, markiert, e) }
+        }
+    }
+
+    private fun zeigeProbe(bmp: Bitmap, markiert: Bitmap, e: Ergebnis) {
+        val d = resources.displayMetrics.density
+        val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        box.addView(ZoomBild(this).apply { setzeBild(markiert); setBackgroundColor(0xFF000000.toInt()) },
+            android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, (300 * d).toInt()))
+        val w = Massstab.wirksam(this, e)
+        val dichte = Massstab.dichte(e, w.mmBreite)
+        box.addView(TextView(this).apply {
+            setPadding((16 * d).toInt(), (10 * d).toInt(), (16 * d).toInt(), 0); textSize = 15f
+            text = buildString {
+                append("${e.n} Köpfe · scharf: %.0f %% des Bildes\n".format(e.scharfAnteil * 100))
+                append("klar %.0f %% · milchig %.0f %% · bernstein %.0f %%".format(
+                    e.prozent(Klasse.KLAR), e.prozent(Klasse.MILCHIG), e.prozent(Klasse.BERNSTEIN)))
+                if (dichte != null) append("\n%.0f Köpfe/mm²".format(dichte))
+                if (e.n < 10) append("\n⚠ Sehr wenige Köpfe – Schärfe/Ausschnitt prüfen")
+            }
+        })
+        AlertDialog.Builder(this).setTitle("Probe ${papierListe.size + 1}/$papierZiel · 🌿 $papierPflanze")
+            .setView(box)
+            .setPositiveButton("Übernehmen") { _, _ ->
+                papierListe.add(bmp to e)
+                vibriere()
+                if (papierListe.size >= papierZiel) beendePapier() else zeigePapierZustand()
+            }
+            .setNegativeButton("Wiederholen") { _, _ -> zeigePapierZustand() }
+            .setCancelable(false).show()
+    }
+
+    private fun beendePapier() {
+        val liste = papierListe.toList()
+        papierAktiv = false
+        papierListe.clear()
+        zeigePapierZustand()
+        zeigeZusammenfassung(liste, "📄 Papier-Messung fertig", "Proben", "Papier",
+            "Papier-Messung, ${liste.size} Proben", papierPflanze) {}
+    }
+
     // ------------------------------------------------------------ Messen / Laden
     private fun messen() {
+        if (papierAktiv) { papierAufnahme(); return }
         if (!verbunden) {
             Toast.makeText(this, "Kein Mikroskop verbunden – du kannst ein Bild laden.", Toast.LENGTH_LONG).show()
             return

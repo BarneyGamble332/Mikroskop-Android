@@ -190,6 +190,13 @@
             android:textColor="@color/text2" />
 
         <Button
+            android:id="@+id/papier"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:text="📄 Papier" />
+
+        <Button
             android:id="@+id/serie"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

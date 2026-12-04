@@ -39,6 +39,11 @@ MESSEN und der Knopf am Mikroskop nehmen automatisch das **schärfste Bild der l
 genug Köpfen kommt (vibriert), sammelt 8 Bilder (einstellbar) und fasst sie zu einer Messung zusammen. Alle Bilder
 landen im Ordner der Pflanze (`Serie_…_1.jpg` usw.).
 
+**📄 Papier-Messung**: Proben (z. B. Blütenstücke) auf Millimeterpapier legen, 📄 Papier antippen, Pflanze und
+Anzahl Proben wählen. Je Probe scharf stellen und AUFNEHMEN (oder Knopf am Mikroskop) – die App nimmt das schärfste
+Bild der letzten 2 s und zeigt es zur Kontrolle (übernehmen/wiederholen). Am Ende Zusammenfassung mit Streuung,
+gespeichert als eine Messung (`Papier_…`). Für Köpfe/mm² einmal mit dem Papier den Maßstab (📏) festlegen.
+
 **📅 Kalender & Pflanzenmenü**: Jede Pflanze hat Phasen mit eigenem „Tag 1“ (Wachstum → Blüte →
 Trocknung → Lagerung) und Notizen (💧 gegossen, 🧪 gedüngt, ✂️ beschnitten, 📝 frei). Pflanze in der Leiste
 lange drücken → „Phasen & Notizen“. Der Kalender zeigt die aktuelle Woche (◀ ▶ blättern), je Tag jede Pflanze mit Phase und Tag sowie Notizen,
