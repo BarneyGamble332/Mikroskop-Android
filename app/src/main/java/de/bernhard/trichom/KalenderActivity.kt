@@ -32,6 +32,7 @@ class KalenderActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         savedInstanceState?.getString("woche")?.let { woche = LocalDate.parse(it) }
+        Navigation.zurueckZumMikroskop(this)
     }
 
     override fun onResume() { super.onResume(); aufbauen() }
@@ -130,7 +131,7 @@ class KalenderActivity : AppCompatActivity() {
             textSize = 12f; setTextColor(text2); setPadding(0, pad, 0, 0)
         })
 
-        setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(inhalt) })
+        setContentView(Navigation.seite(this, ScrollView(this).apply { addView(inhalt) }, Bereich.KALENDER))
     }
 
     private fun zeigeTag(t: LocalDate) {

@@ -7,12 +7,16 @@ zählt und nach Reifegrad einstuft: **klar**, **milchig**, **bernstein**.
 Unter **Releases → apk-latest** die Datei `TrichomScope.apk` aufs Handy laden und öffnen
 (einmalig „Installation aus dieser Quelle erlauben“ bestätigen). Jeder Push auf `main` baut automatisch neu.
 
+## Aufbau
+Untere Leiste wie bei bTUNES: **📅 Kalender** (Woche, Pflanzenphasen, Notizen) · **🔬 Mikroskop** (Live-Bild,
+Messen, Papier-Messung, Auto-Serie) · **📊 Auswertung** (Verlauf, Diagramm, CSV). Zurück-Taste führt zum Mikroskop.
+
 ## Benutzung
 1. Mikroskop per USB-C anschließen und einschalten → App öffnet sich bzw. fragt nach USB-Zugriff.
 2. Oben die **Pflanze** antippen.
 3. Live-Bild scharf stellen (unscharfe Bereiche werden abgedunkelt und nicht gezählt).
 4. **MESSEN** → Auswertung in voller Auflösung → mit Notiz **Speichern**.
-5. **📈 Verlauf**: Diagramm der Anteile über die Zeit, Liste mit Vorschaubildern, Einträge anderer Pflanze zuordnen, CSV-Export.
+5. **📊 Auswertung** (untere Leiste): Diagramm der Anteile über die Zeit, Liste mit Vorschaubildern, Einträge anderer Pflanze zuordnen, CSV-Export.
 6. **📷 Foto**: Foto mit der normalen Handykamera, wird der gewählten Pflanze zugeordnet.
 
 **Pflanzen**: Leiste oben – antippen = wählen, lange drücken = umbenennen/löschen, ＋ = neu.

@@ -39,10 +39,10 @@ class VerlaufActivity : AppCompatActivity() {
         val d = resources.displayMetrics.density
         val pad = (12 * d).toInt()
         val wurzel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; fitsSystemWindows = true; setPadding(pad, pad, pad, pad)
+            orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad)
         }
         wurzel.addView(TextView(this).apply {
-            text = "Verlauf"; textSize = 20f
+            text = "Auswertung"; textSize = 20f
             setTextColor(ContextCompat.getColor(this@VerlaufActivity, R.color.akzent))
         })
         auswahl = Spinner(this)
@@ -58,7 +58,8 @@ class VerlaufActivity : AppCompatActivity() {
         wurzel.addView(liste, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         wurzel.addView(Button(this).apply { text = "Als CSV teilen"; setOnClickListener { teileCsv() } },
             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        setContentView(wurzel)
+        setContentView(Navigation.seite(this, wurzel, Bereich.AUSWERTUNG))
+        Navigation.zurueckZumMikroskop(this)
 
         auswahl.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) = aktualisiere()
@@ -99,12 +100,18 @@ class VerlaufActivity : AppCompatActivity() {
         fuelleAuswahl()
     }
 
-    private fun fuelleAuswahl() {
+    override fun onResume() {
+        super.onResume()
+        // beim Zurückkehren über die Leiste neue Messungen/Pflanzen zeigen
+        if (::auswahl.isInitialized) fuelleAuswahl(Pflanzen.aktiv(this))
+    }
+
+    private fun fuelleAuswahl(bevorzugt: String? = null) {
         val pflanzen = (Pflanzen.alle(this) + Messungen.pflanzen(this)).distinct()
         val eintraege = listOf("Alle Pflanzen") + pflanzen
         val vorher = auswahl.selectedItem as? String
         auswahl.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, eintraege)
-        val ziel = vorher ?: Pflanzen.aktiv(this)
+        val ziel = bevorzugt ?: vorher ?: Pflanzen.aktiv(this)
         val i = eintraege.indexOf(ziel)
         if (i >= 0) auswahl.setSelection(i)
         aktualisiere()

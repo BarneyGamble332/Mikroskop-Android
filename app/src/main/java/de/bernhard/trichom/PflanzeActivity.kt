@@ -158,10 +158,10 @@ class PflanzeActivity : AppCompatActivity() {
         // ---- Messungen
         val anzahl = Messungen.alle(this).count { it.pflanze == p.name }
         inhalt.addView(Button(this).apply {
-            this.text = "📈 Verlauf ($anzahl Einträge)"
+            this.text = "📊 Auswertung ($anzahl Einträge)"
             setOnClickListener {
                 Pflanzen.waehle(this@PflanzeActivity, p.name)
-                startActivity(Intent(this@PflanzeActivity, VerlaufActivity::class.java))
+                Navigation.gehe(this@PflanzeActivity, Bereich.AUSWERTUNG)
             }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad })
 

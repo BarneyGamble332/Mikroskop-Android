@@ -109,6 +109,9 @@ class MainActivity : AppCompatActivity() {
         OpenCVLoader.initLocal()
         Lernen.lade(this)
         setContentView(R.layout.activity_main)
+        // untere Leiste: Kalender · Mikroskop · Auswertung
+        (findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as android.widget.LinearLayout)
+            .addView(Navigation.leiste(this, Bereich.MIKROSKOP))
 
         vorschau = findViewById(R.id.vorschau)
         rahmen = findViewById(R.id.rahmen)
@@ -139,8 +142,6 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.messen).setOnClickListener { messen() }
         findViewById<Button>(R.id.laden).setOnClickListener { bildWahl.launch("image/*") }
-        findViewById<TextView>(R.id.kalender).setOnClickListener { startActivity(Intent(this, KalenderActivity::class.java)) }
-        findViewById<TextView>(R.id.verlauf).setOnClickListener { startActivity(Intent(this, VerlaufActivity::class.java)) }
         findViewById<Button>(R.id.foto).setOnClickListener { foto() }
         fotoUri = savedInstanceState?.getString("fotoUri")?.let { Uri.parse(it) }
         fotoPflanze = savedInstanceState?.getString("fotoPflanze") ?: ""
