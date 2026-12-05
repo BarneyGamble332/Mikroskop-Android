@@ -50,7 +50,7 @@ class VerlaufActivity : AppCompatActivity() {
         diagramm = VerlaufDiagramm(this)
         wurzel.addView(diagramm, LinearLayout.LayoutParams(MATCH_PARENT, (200 * d).toInt()))
         wurzel.addView(TextView(this).apply {
-            text = "Antippen: Bild ansehen · Lange drücken: Pflanze ändern oder löschen"; textSize = 12f
+            text = "Antippen: alle Bilder ansehen und nachbearbeiten · Lange drücken: Pflanze ändern oder löschen"; textSize = 12f
             setTextColor(ContextCompat.getColor(this@VerlaufActivity, R.color.text2))
             setPadding(0, pad / 2, 0, pad / 2)
         })
@@ -67,10 +67,11 @@ class VerlaufActivity : AppCompatActivity() {
         }
         liste.setOnItemClickListener { _, _, pos, _ ->
             val m = gezeigt[pos]
-            startActivity(Intent(this, ErgebnisActivity::class.java)
+            if (m.istFoto) startActivity(Intent(this, ErgebnisActivity::class.java)
                 .putExtra(ErgebnisActivity.PFAD, m.bild)
                 .putExtra(ErgebnisActivity.NUR_ANSEHEN, true)
                 .putExtra("text", zeile(m)))
+            else startActivity(Intent(this, MessungActivity::class.java).putExtra(MessungActivity.ID, m.id))
         }
         liste.setOnItemLongClickListener { _, _, pos, _ ->
             val m = gezeigt[pos]
@@ -162,7 +163,8 @@ class VerlaufActivity : AppCompatActivity() {
             if (m.notiz.isNotEmpty()) append("\n${m.notiz}")
             return@buildString
         }
-        append("${fmt.format(Date(m.zeit))} · ${m.pflanze} · ${m.n} Köpfe\n")
+        val bilder = m.bildPaare().size
+        append("${fmt.format(Date(m.zeit))} · ${m.pflanze} · ${m.n} Köpfe" + (if (bilder > 1) " · $bilder Bilder" else "") + "\n")
         append("klar %.0f %%  ·  milchig %.0f %%  ·  bernstein %.0f %%".format(
             m.prozent(m.klar), m.prozent(m.milchig), m.prozent(m.bernstein)))
         if (m.dichte >= 0) append("\n%.0f Köpfe/mm²".format(m.dichte) + (if (m.kopfUm > 0) " · Ø %.0f µm".format(m.kopfUm) else ""))

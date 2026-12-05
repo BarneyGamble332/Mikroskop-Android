@@ -61,6 +61,11 @@ weiter: klar → milchig → bernstein → kein Kopf (grau, zählt nicht). **Neb
 Köpfe als Beispiele. Ab je 5 klaren und milchigen Beispielen stuft sie nach deinen Beispielen ein (k-nächste
 Nachbarn auf den Farbmerkmalen); Bernstein ab 5 Beispielen, vorher per Regel. ⚙ zeigt den Stand, Löschen möglich.
 
+**Nachbearbeiten**: In der Auswertung eine Messung antippen → alle Bilder (bei Serie/Papier z. B. 8) mit Werten je
+Bild. Bild antippen → Korrekturmodus (umschalten, nachtragen, „kein Kopf“) → Speichern: markiertes Bild im Ordner
+wird erneuert, die Gesamtwerte der Messung neu berechnet. Die Erkennung je Bild liegt dafür als JSON in den
+App-Daten (`ergebnisse/`); ältere Messungen werden beim ersten Bearbeiten neu erkannt.
+
 Kreisfarben: blau = klar · weiß = milchig · orange = bernstein.
 
 ## Wie die Erkennung arbeitet

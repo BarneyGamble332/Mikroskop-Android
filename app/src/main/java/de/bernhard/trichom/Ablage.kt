@@ -64,6 +64,13 @@ object Bildablage {
         return uri
     }
 
+    /** vorhandenes Bild (eigener Eintrag oder Datei) mit neuem Inhalt überschreiben */
+    fun ueberschreibe(ctx: Context, ort: String, bmp: Bitmap, qualitaet: Int = 90): Boolean = runCatching {
+        if (ort.startsWith("content:")) ctx.contentResolver.openOutputStream(Uri.parse(ort), "wt")!!.use { bmp.compress(Bitmap.CompressFormat.JPEG, qualitaet, it) }
+        else File(ort).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, qualitaet, it) }
+        true
+    }.getOrDefault(false)
+
     fun loesche(ctx: Context, ort: String) {
         if (ort.isBlank()) return
         runCatching {

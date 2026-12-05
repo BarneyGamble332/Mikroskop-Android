@@ -697,12 +697,18 @@ class MainActivity : AppCompatActivity() {
             val uris = ArrayList<String>()
             var bestesM = ""; var bestesO = ""
             val bester = liste.maxByOrNull { it.second.n }
+            var besteE: Ergebnis? = null
+            val weitereE = ArrayList<Ergebnis>()
             liste.forEachIndexed { i, (bmp, e) ->
                 val markiert = Zeichnen.markiert(bmp, e)
                 val m = Bildablage.speichere(this, pflanze, "${basis}_${i + 1}.jpg", markiert, 90)?.toString() ?: ""
                 val o = Bildablage.speichere(this, pflanze, "${basis}_${i + 1}_original.jpg", bmp, 95)?.toString() ?: ""
                 markiert.recycle()
-                if (bmp === bester?.first) { bestesM = m; bestesO = o } else { uris.add(m); uris.add(o) }
+                if (bmp === bester?.first) { bestesM = m; bestesO = o; besteE = e } else { uris.add(m); uris.add(o); weitereE.add(e) }
+            }
+            // Erkennung je Bild speichern (Reihenfolge wie bildPaare: Hauptbild, dann weitere) – fürs Nachbearbeiten
+            val ergebnisPfade = (listOfNotNull(besteE) + weitereE).mapIndexed { j, e ->
+                ErgebnisDatei.pfad(this, id, j).also { ErgebnisDatei.speichere(it, e) }
             }
             val n = liste.sumOf { it.second.n }
             // erste Messung nach dem Kalibrieren: Referenz-Kopfgröße für die Zoomerkennung
@@ -716,7 +722,7 @@ class MainActivity : AppCompatActivity() {
                 bild = bestesM, original = bestesO, notiz = notizText,
                 dichte = dichte ?: -1f, flaecheMm2 = if (dichte != null) flaeche else -1f,
                 kopfUm = if (geschaetzt) -1f else bester?.second?.let { Massstab.kopfUm(it, Massstab.mmBreite(this)) } ?: -1f,
-                weitere = uris.filter { it.isNotBlank() },
+                weitere = uris, ergebnisse = ergebnisPfade,
             ))
             synchronized(serie) { serie.clear() }
             runOnUiThread {

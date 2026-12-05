@@ -39,6 +39,7 @@
 
         <activity android:name=".ErgebnisActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".VerlaufActivity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".MessungActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".PflanzeActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".KalenderActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".EinstellungenActivity" android:exported="false" android:screenOrientation="portrait" />

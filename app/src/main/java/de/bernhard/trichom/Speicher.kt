@@ -81,7 +81,12 @@ data class Messung(
     val kopfUm: Float = -1f,
     /** weitere Bilder (Auto-Serie): markierte und Originale */
     val weitere: List<String> = emptyList(),
+    /** gespeicherte Erkennung je Bild (JSON-Pfade), gleiche Reihenfolge wie bildPaare() */
+    val ergebnisse: List<String> = emptyList(),
 ) {
+    /** (markiert, original) je Bild: erstes = Hauptbild, dann die weiteren der Serie */
+    fun bildPaare(): List<Pair<String, String>> =
+        listOf(bild to original) + weitere.chunked(2).map { it[0] to it.getOrElse(1) { "" } }
     /** alle Bilder dieses Eintrags */
     val alleBilder get() = (listOf(bild, original) + weitere).filter { it.isNotBlank() }
     val istFoto get() = typ == "foto"
@@ -92,6 +97,7 @@ data class Messung(
         put("n", n); put("klar", klar); put("milchig", milchig); put("bernstein", bernstein)
         put("bild", bild); put("notiz", notiz); put("typ", typ); put("original", original)
         put("weitere", org.json.JSONArray(weitere))
+        put("ergebnisse", org.json.JSONArray(ergebnisse))
         put("dichte", dichte.toDouble()); put("flaeche", flaecheMm2.toDouble()); put("kopfUm", kopfUm.toDouble())
     }
 
@@ -104,6 +110,7 @@ data class Messung(
             o.optDouble("dichte", -1.0).toFloat(), o.optDouble("flaeche", -1.0).toFloat(),
             o.optDouble("kopfUm", -1.0).toFloat(),
             o.optJSONArray("weitere")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
+            o.optJSONArray("ergebnisse")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
         )
     }
 }
@@ -127,7 +134,11 @@ object Messungen {
 
     fun loesche(ctx: Context, id: Long) {
         val rest = alle(ctx).filter { m ->
-            if (m.id == id) { m.alleBilder.forEach { Bildablage.loesche(ctx, it) }; false } else true
+            if (m.id == id) {
+                m.alleBilder.forEach { Bildablage.loesche(ctx, it) }
+                m.ergebnisse.forEach { ErgebnisDatei.loesche(it) }
+                false
+            } else true
         }
         schreibe(ctx, rest)
     }

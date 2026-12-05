@@ -34,6 +34,9 @@ class ErgebnisActivity : AppCompatActivity() {
     companion object {
         const val PFAD = "pfad"
         const val NUR_ANSEHEN = "nurAnsehen"
+        /** Nachbearbeiten: Messungs-ID und Bildindex */
+        const val MESSUNG = "messung"
+        const val INDEX = "index"
     }
 
     private lateinit var bildAnsicht: ZoomBild
@@ -44,6 +47,9 @@ class ErgebnisActivity : AppCompatActivity() {
     private lateinit var notiz: EditText
     private lateinit var pflanzeWahl: Spinner
     private var quellPfad = ""
+    private var bearbeitenId = -1L
+    private var bearbeitenIndex = 0
+    private val bearbeiten get() = bearbeitenId >= 0
     private var quelle: Bitmap? = null
     private var markiert: Bitmap? = null
     private var ergebnis: Ergebnis? = null
@@ -84,31 +90,32 @@ class ErgebnisActivity : AppCompatActivity() {
         }
 
         quellPfad = pfad
+        bearbeitenId = intent.getLongExtra(MESSUNG, -1L)
+        bearbeitenIndex = intent.getIntExtra(INDEX, 0)
         val pflanzen = Pflanzen.alle(this)
         pflanzeWahl = Spinner(this).apply {
             adapter = ArrayAdapter(this@ErgebnisActivity, android.R.layout.simple_spinner_dropdown_item,
                 pflanzen.map { "🌿 $it" })
             setSelection(pflanzen.indexOf(Pflanzen.aktiv(this@ErgebnisActivity)).coerceAtLeast(0))
         }
-        wurzel.addView(pflanzeWahl)
         notiz = EditText(this).apply { hint = "Notiz (optional), z. B. Blütewoche 7, Stelle oben"; textSize = 14f }
-        wurzel.addView(notiz)
+        if (!bearbeiten) { wurzel.addView(pflanzeWahl); wurzel.addView(notiz) }
         val knoepfe = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun knopf(t: String, gewicht: Float, f: () -> Unit) = Button(this).apply {
             text = t; setOnClickListener { f() }
             knoepfe.addView(this, LinearLayout.LayoutParams(0, WRAP_CONTENT, gewicht))
         }
-        knopf("Verwerfen", 1f) { finish() }
+        knopf(if (bearbeiten) "Abbrechen" else "Verwerfen", 1f) { finish() }
         knopf("⚙", 0.5f) { startActivity(Intent(this, EinstellungenActivity::class.java)) }
-        knopf("📏", 0.5f) { starteKalibrierung() }
-        knopf("Speichern", 1.4f) { speichern() }.apply {
+        if (!bearbeiten) knopf("📏", 0.5f) { starteKalibrierung() }
+        knopf("Speichern", 1.4f) { if (bearbeiten) speichereBearbeitung() else speichern() }.apply {
             backgroundTintList = ContextCompat.getColorStateList(this@ErgebnisActivity, R.color.akzent)
             setTextColor(0xFF0F1410.toInt())
         }
         wurzel.addView(knoepfe)
         setContentView(wurzel)
 
-        quelle = ladeVerkleinert(pfad, 2400)
+        quelle = if (pfad.startsWith("content:")) Bildablage.lade(this, pfad, 2400) else ladeVerkleinert(pfad, 2400)
         if (quelle == null) { Toast.makeText(this, "Bild nicht lesbar", Toast.LENGTH_SHORT).show(); finish() }
     }
 
@@ -116,8 +123,48 @@ class ErgebnisActivity : AppCompatActivity() {
         super.onResume()
         if (intent.getBooleanExtra(NUR_ANSEHEN, false)) return
         // (erneut) auswerten, wenn Einstellungen geändert wurden
+        if (bearbeiten) {
+            val m = Messungen.alle(this).firstOrNull { it.id == bearbeitenId } ?: run { finish(); return }
+            val p = MessungBearbeiten.parameter(this, m).copy(maxKante = 1600)
+            if (parameterStand == null) {
+                // gespeicherte Erkennung laden (mit allen früheren Korrekturen), sonst neu erkennen
+                parameterStand = p
+                val q = quelle ?: return
+                val gesp = ErgebnisDatei.lade(m.ergebnisse.getOrNull(bearbeitenIndex), q.width, q.height)
+                if (gesp != null) zeigeErgebnis(gesp) else auswerten(p)
+            } else if (p != parameterStand) { parameterStand = p; auswerten(p) }
+            return
+        }
         val p = Einstellungen.lade(this).copy(maxKante = 1600)
         if (p != parameterStand) { parameterStand = p; auswerten(p) }
+    }
+
+    private fun zeigeErgebnis(e: Ergebnis) {
+        val q = quelle ?: return
+        laden.visibility = android.view.View.GONE
+        ergebnis = e
+        korrigiert.clear(); nachgetragen.clear()
+        markiert = Zeichnen.markiert(q, e)
+        if (!kalibrieren) { bildAnsicht.setzeBild(markiert); bildAnsicht.beiTipp = { x, y -> korrigiere(x, y) } }
+        werte.text = beschreibe(e)
+    }
+
+    private fun speichereBearbeitung() {
+        val e = ergebnis ?: return
+        val q = quelle ?: return
+        Lernen.merke(this, korrigiert.mapNotNull { i -> e.koepfe.getOrNull(i)?.takeIf { !it.ignoriert }?.let { it to it.klasse } })
+        laden.visibility = android.view.View.VISIBLE
+        werte.text = "Speichere und rechne die Messung neu …"
+        thread {
+            val neu = runCatching { MessungBearbeiten.speichere(this, bearbeitenId, bearbeitenIndex, e, q) }.getOrNull()
+            runOnUiThread {
+                laden.visibility = android.view.View.GONE
+                if (neu == null) { werte.text = "Speichern fehlgeschlagen"; return@runOnUiThread }
+                Toast.makeText(this, "Gespeichert – Messung: ${neu.n} Köpfe, milchig %.0f %%".format(neu.prozent(neu.milchig)),
+                    Toast.LENGTH_LONG).show()
+                finish()
+            }
+        }
     }
 
     private fun auswerten(p: Parameter) {
@@ -132,13 +179,7 @@ class ErgebnisActivity : AppCompatActivity() {
             rgb.release()
             runOnUiThread {
                 laden.visibility = android.view.View.GONE
-                e.onSuccess {
-                    ergebnis = it
-                    korrigiert.clear(); nachgetragen.clear()
-                    markiert = Zeichnen.markiert(q, it)
-                    if (!kalibrieren) { bildAnsicht.setzeBild(markiert); bildAnsicht.beiTipp = { x, y -> korrigiere(x, y) } }
-                    werte.text = beschreibe(it)
-                }.onFailure { werte.text = "Fehler bei der Auswertung: ${it.message}" }
+                e.onSuccess { zeigeErgebnis(it) }.onFailure { werte.text = "Fehler bei der Auswertung: ${it.message}" }
             }
         }
     }
@@ -197,6 +238,7 @@ class ErgebnisActivity : AppCompatActivity() {
             notiz = notiz.text.toString().trim(), typ = "messung", original = originalUri?.toString() ?: "",
             dichte = Massstab.dichte(e, mmB) ?: -1f, flaecheMm2 = Massstab.flaeche(e, mmB) ?: -1f,
             kopfUm = if (wirk.geschaetzt) -1f else Massstab.kopfUm(e, mmB) ?: -1f,
+            ergebnisse = listOf(ErgebnisDatei.pfad(this, id, 0).also { ErgebnisDatei.speichere(it, e) }),
         ))
         Toast.makeText(this, "Gespeichert in Bilder/${Bildablage.HAUPTORDNER}/${Bildablage.ordnerName(pflanze)}", Toast.LENGTH_LONG).show()
         finish()
