@@ -31,6 +31,17 @@ object Bildablage {
 
     fun dateiname(art: String, zeit: Long = System.currentTimeMillis()) = "${art}_${zeitFmt.format(Date(zeit))}.jpg"
 
+    /**
+     * Dateiname mit Pflanze und Phase, z. B. "Gorilla_BW3-T17_Messung_2026-12-06_07-41-00.jpg"
+     * (BW3 = Blüte Woche 3, T17 = Tag 17 der Phase).
+     */
+    fun dateiname(ctx: Context, pflanze: String, art: String, zeit: Long = System.currentTimeMillis()): String {
+        val tag = java.time.Instant.ofEpochMilli(zeit).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        val phase = Pflanzen.info(ctx, pflanze)?.phaseAm(tag)?.let { (p, t) -> "_${phasenWoche(p, t)}-T$t" } ?: ""
+        val name = ordnerName(pflanze).replace(' ', '-')
+        return "${name}${phase}_${art}_${zeitFmt.format(Date(zeit))}.jpg"
+    }
+
     /** Legt einen leeren Bildeintrag an (z. B. als Ziel für die Kamera-App). */
     fun neuerEintrag(ctx: Context, pflanze: String, name: String): Uri? {
         return if (Build.VERSION.SDK_INT >= 29) {

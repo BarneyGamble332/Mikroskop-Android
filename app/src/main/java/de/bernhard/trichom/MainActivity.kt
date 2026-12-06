@@ -693,7 +693,7 @@ class MainActivity : AppCompatActivity() {
         status.text = "Speichere …"
         analyse.post {
             val id = System.currentTimeMillis()
-            val basis = Bildablage.dateiname(dateiArt, id).removeSuffix(".jpg")
+            val basis = Bildablage.dateiname(this, pflanze, dateiArt, id).removeSuffix(".jpg")
             val uris = ArrayList<String>()
             var bestesM = ""; var bestesO = ""
             val bester = liste.maxByOrNull { it.second.n }
@@ -1033,7 +1033,7 @@ class MainActivity : AppCompatActivity() {
             kameraRechtFuerFoto.launch(Manifest.permission.CAMERA); return
         }
         val p = Pflanzen.aktiv(this)
-        val u = Bildablage.neuerEintrag(this, p, Bildablage.dateiname("Foto"))
+        val u = Bildablage.neuerEintrag(this, p, Bildablage.dateiname(this, p, "Foto"))
         if (u == null) { Toast.makeText(this, "Speicherplatz für Foto nicht verfügbar", Toast.LENGTH_SHORT).show(); return }
         fotoUri = u; fotoPflanze = p
         runCatching { fotoAufnahme.launch(u) }.onFailure {

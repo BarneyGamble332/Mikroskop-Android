@@ -225,7 +225,7 @@ class ErgebnisActivity : AppCompatActivity() {
         if (mmB > 0f && Massstab.kopfRef(this) == 0f) Massstab.kopfAnteil(e)?.let { Massstab.setzeKopfRef(this, it) }
         val pflanze = Pflanzen.alle(this).getOrNull(pflanzeWahl.selectedItemPosition) ?: Pflanzen.aktiv(this)
         Pflanzen.waehle(this, pflanze)
-        val name = Bildablage.dateiname("Messung", id)
+        val name = Bildablage.dateiname(this, pflanze, "Messung", id)
         val markiertUri = Bildablage.speichere(this, pflanze, name, m, 90)
         val originalUri = Bildablage.speichereDatei(this, pflanze, name.replace(".jpg", "_original.jpg"), File(quellPfad))
         if (markiertUri == null) {

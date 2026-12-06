@@ -21,7 +21,8 @@ Messen, Papier-Messung, Auto-Serie) · **📊 Auswertung** (Verlauf, Diagramm, C
 
 **Pflanzen**: Leiste oben – antippen = wählen, lange drücken = umbenennen/löschen, ＋ = neu.
 **Ablage**: Alle Bilder liegen unter `Bilder/TrichomScope/<Pflanze>/` (Galerie-Album je Pflanze):
-`Messung_…jpg` (ausgewertet), `Messung_…_original.jpg` (Mikroskopbild), `Foto_…jpg` (Handykamera).
+`<Pflanze>_<Phase>_Messung_…jpg` (ausgewertet), `…_original.jpg` (Mikroskopbild), `<Pflanze>_<Phase>_Foto_…jpg`
+(Handykamera), z. B. `Gorilla_BW3-T17_Messung_2026-12-06_07-41-00.jpg` (BW3 = Blüte Woche 3, T17 = Tag 17 der Phase).
 7. **Bild laden**: wertet ein vorhandenes Foto aus (z. B. aus der Anesok-App, falls USB nicht klappt).
 
 **Zoom**: In der Ergebnis- und Bildansicht mit zwei Fingern zoomen, mit einem verschieben, Doppeltipp = 3×/zurück.
