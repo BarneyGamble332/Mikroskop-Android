@@ -5,6 +5,10 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false" tools:replace="android:required" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Überwachung: Abgleich mit TrichomScope Mini im Heim-WLAN -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <!-- Die USB-Kamera-Bibliothek fordert mehr an, als die App braucht -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
@@ -17,6 +21,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:usesCleartextTraffic="true"
         android:theme="@style/Theme.Trichom">
 
         <activity
@@ -39,6 +44,7 @@
 
         <activity android:name=".ErgebnisActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".VerlaufActivity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".UeberwachungActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".MessungActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".PflanzeActivity" android:exported="false" android:screenOrientation="portrait" />
         <activity android:name=".KalenderActivity" android:exported="false" android:screenOrientation="portrait" />

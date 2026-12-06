@@ -1,0 +1,276 @@
+package de.bernhard.trichom
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.Button
+import android.widget.EditText
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlin.concurrent.thread
+
+/** Temperaturverlauf (letzte Tage) mit Tagesachse */
+class TempDiagramm(ctx: Context) : View(ctx) {
+    private var werte: List<Growroom.Messwert> = emptyList()
+    private var tage = 7
+    private val d = resources.displayMetrics.density
+    private val linie = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.2f * d; color = Color.rgb(255, 152, 0) }
+    private val raster = Paint().apply { color = Color.argb(45, 255, 255, 255); strokeWidth = 1f }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(170, 255, 255, 255); textSize = 10f * d }
+    private val tagFmt = SimpleDateFormat("EE dd.", Locale.GERMANY)
+
+    fun zeige(w: List<Growroom.Messwert>, t: Int) { werte = w; tage = t; invalidate() }
+
+    override fun onDraw(c: Canvas) {
+        val l = 30 * d; val r = width - 6 * d; val o = 8 * d; val u = height - 18 * d
+        val ende = System.currentTimeMillis(); val start = ende - tage * 86_400_000L
+        val sicht = werte.filter { it.zeit >= start }
+        if (sicht.isEmpty()) { c.drawText("Noch keine Temperaturen", l + 8 * d, (o + u) / 2, text); return }
+        var min = sicht.minOf { it.temp }.toInt() - 1f; var max = sicht.maxOf { it.temp }.toInt() + 2f
+        if (max - min < 6) { val m = (max + min) / 2; min = m - 3; max = m + 3 }
+        fun x(t: Long) = l + (r - l) * (t - start).toFloat() / (ende - start)
+        fun y(v: Float) = u - (u - o) * (v - min) / (max - min)
+        // Rasterlinien
+        val schritt = if (max - min > 12) 4 else 2
+        var g = (min.toInt() / schritt) * schritt.toFloat()
+        while (g <= max) { if (g >= min) { c.drawLine(l, y(g), r, y(g), raster); c.drawText("${g.toInt()}°", 2 * d, y(g) + 4 * d, text) }; g += schritt }
+        // Tage
+        val k = Calendar.getInstance().apply { timeInMillis = start; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); add(Calendar.DAY_OF_MONTH, 1) }
+        while (k.timeInMillis < ende) {
+            val xx = x(k.timeInMillis); c.drawLine(xx, o, xx, u, raster)
+            if (tage <= 14) c.drawText(tagFmt.format(k.time), xx + 2 * d, height - 4 * d, text)
+            k.add(Calendar.DAY_OF_MONTH, 1)
+        }
+        // Linie (Lücken > 2 h nicht verbinden)
+        val p = Path(); var vor: Growroom.Messwert? = null
+        for (m in sicht) {
+            if (vor == null || m.zeit - vor.zeit > 2 * 3_600_000L) p.moveTo(x(m.zeit), y(m.temp)) else p.lineTo(x(m.zeit), y(m.temp))
+            vor = m
+        }
+        c.drawPath(p, linie)
+    }
+}
+
+/** Reiter „Überwachung“: Growroom-Fotos und Temperatur vom Überwachungs-Handy (TrichomScope Mini) */
+class UeberwachungActivity : AppCompatActivity() {
+
+    private lateinit var status: TextView
+    private lateinit var tempText: TextView
+    private lateinit var diagramm: TempDiagramm
+    private lateinit var grossesBild: ZoomBild
+    private lateinit var bildText: TextView
+    private lateinit var leiste: LinearLayout
+    private var tage = 7
+    private val fmt = SimpleDateFormat("dd.MM. HH:mm", Locale.GERMANY)
+    @Volatile private var arbeitet = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Navigation.zurueckZumMikroskop(this)
+        val d = resources.displayMetrics.density
+        val pad = (12 * d).toInt()
+        val text = ContextCompat.getColor(this, R.color.text)
+        val text2 = ContextCompat.getColor(this, R.color.text2)
+        val inhalt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
+
+        inhalt.addView(TextView(this).apply {
+            this.text = "Überwachung · Growroom"; textSize = 20f
+            setTextColor(ContextCompat.getColor(this@UeberwachungActivity, R.color.akzent))
+        })
+        status = TextView(this).apply { textSize = 13f; setTextColor(text2); setPadding(0, pad / 3, 0, pad / 2) }
+        inhalt.addView(status)
+
+        val knoepfe = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun knopf(t: String, gew: Float, f: () -> Unit) = knoepfe.addView(Button(this).apply { this.text = t; setOnClickListener { f() } },
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, gew))
+        knopf("↻ Abgleichen", 1.3f) { abgleichen() }
+        knopf("📷 Foto jetzt", 1.2f) { fotoJetzt() }
+        knopf("⚙", 0.5f) { einstellungen() }
+        inhalt.addView(knoepfe)
+
+        tempText = TextView(this).apply { textSize = 16f; setTextColor(text); setPadding(0, pad, 0, pad / 3) }
+        inhalt.addView(tempText)
+        val tageZeile = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (t in listOf(1, 7, 30)) tageZeile.addView(TextView(this).apply {
+            this.text = if (t == 1) "24 h" else "$t Tage"; textSize = 13f; setTextColor(text2)
+            setPadding(0, 0, (16 * d).toInt(), (4 * d).toInt())
+            setOnClickListener { tage = t; zeige() }
+        })
+        inhalt.addView(tageZeile)
+        diagramm = TempDiagramm(this)
+        inhalt.addView(diagramm, LinearLayout.LayoutParams(MATCH_PARENT, (170 * d).toInt()))
+        inhalt.addView(TextView(this).apply {
+            this.text = "Gemessen wird vorerst die Akkutemperatur des Überwachungs-Handys – sie liegt am Ladekabel meist einige Grad über der Raumtemperatur."
+            textSize = 11f; setTextColor(text2); setPadding(0, pad / 3, 0, pad)
+        })
+
+        grossesBild = ZoomBild(this).apply { setBackgroundColor(0xFF000000.toInt()) }
+        inhalt.addView(grossesBild, LinearLayout.LayoutParams(MATCH_PARENT, (260 * d).toInt()))
+        bildText = TextView(this).apply { textSize = 13f; setTextColor(text2); setPadding(0, pad / 3, 0, pad / 3) }
+        inhalt.addView(bildText)
+        leiste = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        inhalt.addView(HorizontalScrollView(this).apply { addView(leiste); isHorizontalScrollBarEnabled = false })
+
+        setContentView(Navigation.seite(this, ScrollView(this).apply { addView(inhalt) }, Bereich.UEBERWACHUNG))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        zeige()
+        // beim Öffnen automatisch abgleichen, wenn das letzte Mal > 10 min her ist
+        if (System.currentTimeMillis() - Growroom.letzterAbgleich(this) > 10 * 60_000L) abgleichen(still = true)
+    }
+
+    private fun zeige() {
+        val temps = Growroom.temperaturen(this)
+        val letzte = temps.lastOrNull()
+        val heute = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0) }.timeInMillis
+        val tagesWerte = temps.filter { it.zeit >= heute }
+        tempText.text = buildString {
+            append("🌡 " + (letzte?.let { "%.1f °C".format(it.temp) } ?: "–"))
+            letzte?.let { append("  (${fmt.format(Date(it.zeit))})") }
+            if (tagesWerte.isNotEmpty()) append("\nHeute: min %.1f °C · max %.1f °C".format(tagesWerte.minOf { it.temp }, tagesWerte.maxOf { it.temp }))
+        }
+        diagramm.zeige(temps, tage)
+
+        val fotos = Growroom.fotos(this)
+        leiste.removeAllViews()
+        val d = resources.displayMetrics.density
+        for (f in fotos.reversed()) {
+            val v = File(Growroom.vorschauOrdner(this), f.name)
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(0, 0, (6 * d).toInt(), 0)
+                setOnClickListener { zeigeFoto(f) }
+            }
+            box.addView(ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                BitmapFactory.decodeFile(v.absolutePath, BitmapFactory.Options().apply { inSampleSize = 4 })?.let { setImageBitmap(it) }
+            }, LinearLayout.LayoutParams((96 * d).toInt(), (72 * d).toInt()))
+            box.addView(TextView(this).apply {
+                text = SimpleDateFormat("dd.MM. HH:mm", Locale.GERMANY).format(Date(f.zeit)); textSize = 10f
+                setTextColor(ContextCompat.getColor(this@UeberwachungActivity, R.color.text2)); gravity = Gravity.CENTER
+            })
+            leiste.addView(box)
+        }
+        if (bildText.tag == null) fotos.lastOrNull()?.let { zeigeFoto(it) }
+        if (fotos.isEmpty()) bildText.text = "Noch keine Fotos. TrichomScope Mini auf dem Überwachungs-Handy starten, dann ↻ Abgleichen."
+        zeigeStatus()
+    }
+
+    private fun zeigeFoto(f: Growroom.Foto) {
+        bildText.tag = f.name
+        thread {
+            // Original (falls gespeichert), sonst Vorschau
+            val b = (if (f.gespeichert.isNotBlank()) Bildablage.lade(this, f.gespeichert, 2400) else null)
+                ?: BitmapFactory.decodeFile(File(Growroom.vorschauOrdner(this), f.name).absolutePath)
+            runOnUiThread {
+                b?.let { grossesBild.setzeBild(it) }
+                bildText.text = "📷 " + SimpleDateFormat("EEEE, dd.MM.yyyy HH:mm", Locale.GERMANY).format(Date(f.zeit))
+            }
+        }
+    }
+
+    private fun zeigeStatus(text: String? = null) {
+        val a = Growroom.adresse(this)
+        val ab = Growroom.letzterAbgleich(this)
+        status.text = text ?: buildString {
+            append(if (a.isBlank()) "Überwachungs-Handy noch nicht gefunden" else "Überwachungs-Handy: $a")
+            if (ab > 0) append(" · abgeglichen ${fmt.format(Date(ab))}")
+            val p = Growroom.pflanze(this@UeberwachungActivity)
+            append("\nFotos werden abgelegt unter: Bilder/TrichomScope/${if (p.isBlank()) "Growroom" else Bildablage.ordnerName(p)}")
+        }
+    }
+
+    /** Adresse prüfen bzw. im WLAN suchen, dann aktion(adresse) im Hintergrund */
+    private fun mitVerbindung(still: Boolean, aktion: (String) -> Unit) {
+        if (arbeitet) return
+        arbeitet = true
+        zeigeStatus("Verbinde …")
+        thread {
+            val gespeichert = Growroom.adresse(this)
+            val ok = gespeichert.isNotBlank() && runCatching { Growroom.info(gespeichert) }.isSuccess
+            if (ok) { runCatching { aktion(gespeichert) }.onFailure { fehler(it, still) }; arbeitet = false; return@thread }
+            runOnUiThread {
+                zeigeStatus("Suche Überwachungs-Handy im WLAN …")
+                Growroom.suche(this) { gefunden ->
+                    if (gefunden == null) {
+                        arbeitet = false
+                        zeigeStatus()
+                        if (!still) AlertDialog.Builder(this).setTitle("Nicht gefunden")
+                            .setMessage("Das Überwachungs-Handy wurde im WLAN nicht gefunden.\n\nLäuft TrichomScope Mini dort (\"Überwachung läuft\") und sind beide Handys im selben WLAN? " +
+                                "Du kannst die Adresse auch von Hand eintragen (⚙) – sie steht in der Mini-App unter \"WLAN-Adresse\".")
+                            .setPositiveButton("Adresse eingeben") { _, _ -> einstellungen() }
+                            .setNegativeButton("OK", null).show()
+                    } else {
+                        Growroom.setzeAdresse(this, gefunden)
+                        thread { runCatching { aktion(gefunden) }.onFailure { fehler(it, still) }; arbeitet = false }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun fehler(e: Throwable, still: Boolean) = runOnUiThread {
+        zeigeStatus()
+        if (!still) Toast.makeText(this, "Verbindung fehlgeschlagen: ${e.message}", Toast.LENGTH_LONG).show()
+    }
+
+    private fun abgleichen(still: Boolean = false) = mitVerbindung(still) { a ->
+        val (fotos, temps) = Growroom.abgleichen(this, a) { t -> runOnUiThread { zeigeStatus(t) } }
+        runOnUiThread {
+            zeige()
+            if (!still || fotos > 0) Toast.makeText(this, "Abgeglichen: $fotos neue Fotos, $temps Messwerte", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun fotoJetzt() = mitVerbindung(false) { a ->
+        Growroom.jetztFoto(a)
+        runOnUiThread { zeigeStatus("Foto wird aufgenommen … in ca. 10 s abgleichen") }
+        Thread.sleep(9000)
+        Growroom.abgleichen(this, a) { t -> runOnUiThread { zeigeStatus(t) } }
+        runOnUiThread { bildText.tag = null; zeige() }
+    }
+
+    private fun einstellungen() {
+        val pflanzen = listOf("— eigener Ordner „Growroom“ —") + Pflanzen.alle(this)
+        AlertDialog.Builder(this).setTitle("Überwachung")
+            .setItems(arrayOf("WLAN-Adresse eingeben", "Im WLAN neu suchen", "Fotos zuordnen zu …")) { _, i ->
+                when (i) {
+                    0 -> {
+                        val feld = EditText(this).apply { setText(Growroom.adresse(this@UeberwachungActivity)); hint = "z. B. 192.168.178.42:8765" }
+                        AlertDialog.Builder(this).setTitle("Adresse des Überwachungs-Handys").setView(feld)
+                            .setPositiveButton("OK") { _, _ ->
+                                var t = feld.text.toString().trim()
+                                if (t.isNotEmpty() && !t.contains(':')) t += ":8765"
+                                Growroom.setzeAdresse(this, t); zeigeStatus(); abgleichen()
+                            }.setNegativeButton("Abbrechen", null).show()
+                    }
+                    1 -> { Growroom.setzeAdresse(this, ""); abgleichen() }
+                    else -> AlertDialog.Builder(this).setTitle("Neue Growroom-Fotos ablegen bei …")
+                        .setItems(pflanzen.toTypedArray()) { _, j ->
+                            Growroom.setzePflanze(this, if (j == 0) "" else pflanzen[j]); zeigeStatus()
+                        }.show()
+                }
+            }.show()
+    }
+}

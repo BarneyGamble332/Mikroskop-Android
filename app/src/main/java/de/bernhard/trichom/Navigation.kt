@@ -17,6 +17,7 @@ enum class Bereich(val titel: String, val symbol: Int, val ziel: Class<out Activ
     KALENDER("Kalender", R.drawable.ic_tab_kalender, KalenderActivity::class.java),
     MIKROSKOP("Mikroskop", R.drawable.ic_tab_mikroskop, MainActivity::class.java),
     AUSWERTUNG("Auswertung", R.drawable.ic_tab_auswertung, VerlaufActivity::class.java),
+    UEBERWACHUNG("Überwachung", R.drawable.ic_tab_ueberwachung, UeberwachungActivity::class.java),
 }
 
 /** Untere Leiste wie bei bTUNES: Kalender · Mikroskop · Auswertung */

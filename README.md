@@ -8,8 +8,19 @@ Unter **Releases → apk-latest** die Datei `TrichomScope.apk` aufs Handy laden 
 (einmalig „Installation aus dieser Quelle erlauben“ bestätigen). Jeder Push auf `main` baut automatisch neu.
 
 ## Aufbau
-Untere Leiste wie bei bTUNES: **📅 Kalender** (Woche, Pflanzenphasen, Notizen) · **🔬 Mikroskop** (Live-Bild,
-Messen, Papier-Messung, Auto-Serie) · **📊 Auswertung** (Verlauf, Diagramm, CSV). Zurück-Taste führt zum Mikroskop.
+Untere Leiste wie bei bTUNES: **📅 Kalender** (Monat, Pflanzenbalken, Notizen) · **🔬 Mikroskop** (Live-Bild,
+Messen, Papier-Messung, Auto-Serie) · **📊 Auswertung** (Balkendiagramm, Messungen, CSV) · **🌡 Überwachung** (Growroom). Zurück-Taste führt zum Mikroskop.
+
+## Überwachung (TrichomScope Mini)
+Ein altes Handy (z. B. Galaxy A6+, Android 10) steht im Growroom am Ladekabel und läuft mit **TrichomScope Mini**
+(Ordner `mini/`, Download unter **Releases → mini-latest**):
+- Fotos zu einstellbaren Uhrzeiten (Standard 8:00 und 20:00), Temperatur im Intervall (vorerst Akkutemperatur)
+- Dauerdienst mit Benachrichtigung, Neustart nach dem Hochfahren, Akku-Optimierung ausschaltbar
+- stellt Fotos und Messwerte **nur im Heim-WLAN** bereit (kleiner HTTP-Server, Port 8765, Anmeldung per NSD)
+
+In der Hauptapp zeigt der Reiter **Überwachung** Temperaturverlauf (24 h / 7 / 30 Tage), Tages-Min/Max und die
+Foto-Zeitleiste. „↻ Abgleichen“ findet das Mini-Handy im WLAN automatisch (oder Adresse unter ⚙) und legt die
+Originale unter `Bilder/TrichomScope/Growroom/` bzw. im Ordner einer gewählten Pflanze ab.
 
 ## Benutzung
 1. Mikroskop per USB-C anschließen und einschalten → App öffnet sich bzw. fragt nach USB-Zugriff.

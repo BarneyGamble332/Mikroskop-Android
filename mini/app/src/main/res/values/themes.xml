@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="hintergrund">#0F1410</color>
+    <color name="flaeche">#1A221B</color>
+    <color name="akzent">#8BC34A</color>
+    <color name="text">#E8F0E4</color>
+    <color name="text2">#9DB09A</color>
+    <style name="Theme.Mini" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">@color/akzent</item>
+        <item name="colorAccent">@color/akzent</item>
+        <item name="android:windowBackground">@color/hintergrund</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:statusBarColor">@color/hintergrund</item>
+    </style>
+</resources>

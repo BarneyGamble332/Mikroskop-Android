@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+def buildNr = (System.getenv("RUN_NUMBER") ?: "1").toInteger()
+
+android {
+    namespace 'de.bernhard.trichom.mini'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'de.bernhard.trichom.mini'
+        minSdk 26          // Galaxy A6+ läuft mit Android 10 (API 29)
+        targetSdk 34
+        versionCode buildNr
+        versionName "0.1.$buildNr"
+    }
+    signingConfigs {
+        fest {
+            storeFile file("../../keystore/signing.p12")
+            storeType "pkcs12"
+            storePassword "android"
+            keyAlias "trichom"
+            keyPassword "android"
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.fest }
+        release { minifyEnabled false; signingConfig signingConfigs.fest }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.core:core-ktx:1.13.1'
+    implementation 'androidx.exifinterface:exifinterface:1.3.7'
+}

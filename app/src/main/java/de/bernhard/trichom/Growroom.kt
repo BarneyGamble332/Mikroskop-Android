@@ -1,0 +1,145 @@
+package de.bernhard.trichom
+
+import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.os.Handler
+import android.os.Looper
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Verbindung zum Überwachungs-Handy (TrichomScope Mini) im Heim-WLAN:
+ * Suche per NSD ("_trichom._tcp"), Abgleich von Fotos (Vorschau + Original) und Temperaturen.
+ */
+object Growroom {
+    private const val NAME = "growroom"
+    const val TYP = "_trichom._tcp."
+
+    data class Foto(val name: String, val zeit: Long, val groesse: Long, val gespeichert: String = "")
+    data class Messwert(val zeit: Long, val temp: Float, val quelle: String)
+
+    // ---------------------------------------------------------------- Adresse
+    fun adresse(ctx: Context): String = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getString("adresse", "") ?: ""
+    fun setzeAdresse(ctx: Context, a: String) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putString("adresse", a.trim()).apply()
+
+    /** Pflanze, der die Fotos zugeordnet werden ("" = eigener Ordner "Growroom") */
+    fun pflanze(ctx: Context): String = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getString("pflanze", "") ?: ""
+    fun setzePflanze(ctx: Context, p: String) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putString("pflanze", p).apply()
+
+    fun letzterAbgleich(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getLong("abgleich", 0L)
+
+    /** Mini im WLAN suchen; meldet "ip:port" oder null nach Zeitablauf */
+    fun suche(ctx: Context, fertig: (String?) -> Unit) {
+        val nsd = ctx.getSystemService(Context.NSD_SERVICE) as NsdManager
+        val main = Handler(Looper.getMainLooper())
+        var erledigt = false
+        var suche: NsdManager.DiscoveryListener? = null
+        fun ende(a: String?) {
+            if (erledigt) return
+            erledigt = true
+            runCatching { suche?.let { nsd.stopServiceDiscovery(it) } }
+            main.post { fertig(a) }
+        }
+        suche = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(t: String) {}
+            override fun onDiscoveryStopped(t: String) {}
+            override fun onStartDiscoveryFailed(t: String, e: Int) = ende(null)
+            override fun onStopDiscoveryFailed(t: String, e: Int) {}
+            override fun onServiceLost(i: NsdServiceInfo) {}
+            override fun onServiceFound(i: NsdServiceInfo) {
+                @Suppress("DEPRECATION")
+                runCatching {
+                    nsd.resolveService(i, object : NsdManager.ResolveListener {
+                        override fun onResolveFailed(i: NsdServiceInfo, e: Int) {}
+                        override fun onServiceResolved(i: NsdServiceInfo) {
+                            val ip = i.host?.hostAddress ?: return
+                            ende("$ip:${i.port}")
+                        }
+                    })
+                }
+            }
+        }
+        runCatching { nsd.discoverServices(TYP, NsdManager.PROTOCOL_DNS_SD, suche) }.onFailure { ende(null) }
+        main.postDelayed({ ende(null) }, 8000)
+    }
+
+    // ---------------------------------------------------------------- HTTP
+    private fun hole(adresse: String, pfad: String, zeitlimit: Int = 8000): ByteArray {
+        val c = URL("http://$adresse$pfad").openConnection() as HttpURLConnection
+        c.connectTimeout = zeitlimit; c.readTimeout = 30_000
+        try {
+            if (c.responseCode != 200) throw IllegalStateException("HTTP ${c.responseCode}")
+            return c.inputStream.use { it.readBytes() }
+        } finally { c.disconnect() }
+    }
+
+    fun info(adresse: String): JSONObject = JSONObject(String(hole(adresse, "/info", 4000)))
+
+    fun jetztFoto(adresse: String) { hole(adresse, "/jetztfoto") }
+
+    // ---------------------------------------------------------------- lokale Ablage
+    private fun ordner(ctx: Context) = File(ctx.filesDir, "growroom").apply { mkdirs() }
+    fun vorschauOrdner(ctx: Context) = File(ordner(ctx), "vorschau").apply { mkdirs() }
+    private fun fotoListe(ctx: Context) = File(ordner(ctx), "fotos.json")
+    private fun tempDatei(ctx: Context) = File(ordner(ctx), "temperatur.csv")
+
+    fun fotos(ctx: Context): List<Foto> {
+        val f = fotoListe(ctx); if (!f.exists()) return emptyList()
+        return runCatching {
+            val a = JSONArray(f.readText())
+            (0 until a.length()).map { i -> a.getJSONObject(i).let {
+                Foto(it.getString("name"), it.getLong("zeit"), it.optLong("groesse"), it.optString("gespeichert"))
+            } }
+        }.getOrDefault(emptyList()).sortedBy { it.zeit }
+    }
+
+    private fun speichereFotos(ctx: Context, l: List<Foto>) = fotoListe(ctx).writeText(JSONArray(l.map {
+        JSONObject().put("name", it.name).put("zeit", it.zeit).put("groesse", it.groesse).put("gespeichert", it.gespeichert)
+    }).toString())
+
+    fun temperaturen(ctx: Context): List<Messwert> {
+        val f = tempDatei(ctx); if (!f.exists()) return emptyList()
+        return f.readLines().mapNotNull { z ->
+            val t = z.split(";"); runCatching { Messwert(t[0].toLong(), t[1].toFloat(), t.getOrElse(2) { "akku" }) }.getOrNull()
+        }
+    }
+
+    /**
+     * Abgleich: neue Fotos (Vorschau lokal, Original in Bilder/TrichomScope/<Pflanze oder Growroom>/)
+     * und neue Temperaturen holen. Läuft im Hintergrund; meldet Fortschritt als Text.
+     */
+    fun abgleichen(ctx: Context, adresse: String, fortschritt: (String) -> Unit): Pair<Int, Int> {
+        // Temperaturen
+        val bekannt = temperaturen(ctx)
+        val seit = bekannt.lastOrNull()?.zeit ?: 0L
+        val a = JSONArray(String(hole(adresse, "/temperaturen?seit=$seit")))
+        val neueTemp = (0 until a.length()).map { i -> a.getJSONArray(i).let { Messwert(it.getLong(0), it.getDouble(1).toFloat(), it.optString(2, "akku")) } }
+        if (neueTemp.isNotEmpty()) tempDatei(ctx).appendText(neueTemp.joinToString("") { "${it.zeit};${it.temp};${it.quelle}\n" })
+
+        // Fotos
+        val liste = fotos(ctx).toMutableList()
+        val vorhanden = liste.map { it.name }.toHashSet()
+        val fa = JSONArray(String(hole(adresse, "/fotos?seit=0")))
+        val neu = (0 until fa.length()).map { i -> fa.getJSONObject(i).let { Foto(it.getString("name"), it.getLong("zeit"), it.optLong("groesse")) } }
+            .filter { it.name !in vorhanden }
+        val ziel = pflanze(ctx).ifBlank { "Growroom" }
+        neu.forEachIndexed { i, f ->
+            fortschritt("Hole Foto ${i + 1}/${neu.size} …")
+            File(vorschauOrdner(ctx), f.name).writeBytes(hole(adresse, "/vorschau/${f.name}"))
+            // Original in den Bilderordner (Name mit Pflanze/Phase, falls zugeordnet)
+            val original = hole(adresse, "/foto/${f.name}")
+            val tmp = File(ctx.cacheDir, "growroom.jpg"); tmp.writeBytes(original)
+            val name = if (ziel == "Growroom") f.name else Bildablage.dateiname(ctx, ziel, "Growroom", f.zeit)
+            val uri = Bildablage.speichereDatei(ctx, ziel, name, tmp)?.toString() ?: ""
+            tmp.delete()
+            liste.add(f.copy(gespeichert = uri))
+            speichereFotos(ctx, liste)    // nach jedem Foto sichern
+        }
+        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putLong("abgleich", System.currentTimeMillis()).apply()
+        return neu.size to neueTemp.size
+    }
+}
