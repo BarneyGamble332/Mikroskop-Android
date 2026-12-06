@@ -837,11 +837,11 @@ class MainActivity : AppCompatActivity() {
     private fun zeigeProbe(bmp: Bitmap, markiertStart: Bitmap, eStart: Ergebnis) {
         val d = resources.displayMetrics.density
         var e = eStart
-        val korrigiert = HashSet<Int>()
         val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
         val bildV = ZoomBild(this).apply { setzeBild(markiertStart); setBackgroundColor(0xFF000000.toInt()) }
         box.addView(bildV, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, (320 * d).toInt()))
-        val textV = TextView(this).apply { setPadding((16 * d).toInt(), (10 * d).toInt(), (16 * d).toInt(), 0); textSize = 15f }
+        val textV = TextView(this).apply { setPadding((16 * d).toInt(), (10 * d).toInt(), (16 * d).toInt(), 0); textSize = 13f }
+        var steuerung: KorrekturSteuerung? = null
         box.addView(textV)
         fun zeigeText() {
             val w = Massstab.wirksam(this, e)
@@ -852,25 +852,16 @@ class MainActivity : AppCompatActivity() {
                     e.prozent(Klasse.KLAR), e.prozent(Klasse.MILCHIG), e.prozent(Klasse.BERNSTEIN)))
                 if (dichte != null) append("\n%.0f Köpfe/mm²".format(dichte))
                 if (e.n < 10) append("\n⚠ Sehr wenige Köpfe – Schärfe/Ausschnitt prüfen")
-                append("\n👆 Kreis antippen = korrigieren (klar → milchig → bernstein → kein Kopf) · daneben tippen = Kopf nachtragen")
-                if (korrigiert.isNotEmpty()) append(" · ${korrigiert.size} korrigiert")
+                append("\n" + KorrekturSteuerung.HILFE + (steuerung?.zusammenfassung() ?: ""))
             }
         }
-        zeigeText()
-        val nachgetragen = HashSet<Int>()
         val par = Einstellungen.lade(this).copy(schaerfeFilter = false)
-        bildV.beiTipp = { x, y ->
-            val war = Korrektur.naechster(e, x, y)
-            Korrektur.tippe(e, x, y, bmp, par)?.let { (neu, i) ->
-                e = neu
-                if (war != null) korrigiert.add(i) else nachgetragen.add(i)
-                bildV.ersetzeBild(Zeichnen.markiert(bmp, e)); zeigeText()
-            }
-        }
+        steuerung = KorrekturSteuerung(bildV, bmp, par, e) { neu -> e = neu; zeigeText() }
+        zeigeText()
         AlertDialog.Builder(this).setTitle("Probe ${papierListe.size + 1}/$papierZiel · 🌿 $papierPflanze")
             .setView(box)
             .setPositiveButton("Übernehmen") { _, _ ->
-                Lernen.merke(this, korrigiert.mapNotNull { i -> e.koepfe.getOrNull(i)?.takeIf { !it.ignoriert }?.let { it to it.klasse } })
+                Lernen.merke(this, steuerung?.lernbeispiele().orEmpty())
                 papierListe.add(bmp to e)
                 vibriere()
                 if (papierListe.size >= papierZiel) beendePapier() else zeigePapierZustand()

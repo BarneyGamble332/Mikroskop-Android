@@ -54,9 +54,8 @@ class ErgebnisActivity : AppCompatActivity() {
     private var markiert: Bitmap? = null
     private var ergebnis: Ergebnis? = null
     private var parameterStand: Parameter? = null
-    /** vom Nutzer korrigierte Köpfe (Index) – werden beim Speichern als Lernbeispiele gemerkt */
-    private val korrigiert = HashSet<Int>()
-    private val nachgetragen = HashSet<Int>()
+    /** Antippen/Nachtragen/Verschieben im Bild; korrigierte Köpfe werden beim Speichern Lernbeispiele */
+    private var steuerung: KorrekturSteuerung? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -143,16 +142,21 @@ class ErgebnisActivity : AppCompatActivity() {
         val q = quelle ?: return
         laden.visibility = android.view.View.GONE
         ergebnis = e
-        korrigiert.clear(); nachgetragen.clear()
         markiert = Zeichnen.markiert(q, e)
-        if (!kalibrieren) { bildAnsicht.setzeBild(markiert); bildAnsicht.beiTipp = { x, y -> korrigiere(x, y) } }
+        steuerung?.loese()
+        steuerung = KorrekturSteuerung(bildAnsicht, q, parameterStand ?: Einstellungen.lade(this), e) { neu ->
+            ergebnis = neu
+            markiert = Zeichnen.markiert(q, neu)
+            werte.text = beschreibe(neu)
+        }
+        if (kalibrieren) steuerung?.loese() else bildAnsicht.setzeBild(markiert)
         werte.text = beschreibe(e)
     }
 
     private fun speichereBearbeitung() {
         val e = ergebnis ?: return
         val q = quelle ?: return
-        Lernen.merke(this, korrigiert.mapNotNull { i -> e.koepfe.getOrNull(i)?.takeIf { !it.ignoriert }?.let { it to it.klasse } })
+        Lernen.merke(this, steuerung?.lernbeispiele().orEmpty())
         laden.visibility = android.view.View.VISIBLE
         werte.text = "Speichere und rechne die Messung neu …"
         thread {
@@ -184,18 +188,6 @@ class ErgebnisActivity : AppCompatActivity() {
         }
     }
 
-    private fun korrigiere(x: Float, y: Float) {
-        val e = ergebnis ?: return; val q = quelle ?: return
-        val war = Korrektur.naechster(e, x, y)
-        val (neu, i) = Korrektur.tippe(e, x, y, q, parameterStand ?: Einstellungen.lade(this)) ?: return
-        ergebnis = neu
-        // nachgetragene Köpfe gelten als Beispiel, sobald sie einmal umgeschaltet wurden
-        if (war != null) korrigiert.add(i) else nachgetragen.add(i)
-        markiert = Zeichnen.markiert(q, neu)
-        bildAnsicht.ersetzeBild(markiert!!)
-        werte.text = beschreibe(neu)
-    }
-
     private fun beschreibe(e: Ergebnis) = buildString {
         val w = Massstab.wirksam(this@ErgebnisActivity, e)
         val mmB = w.mmBreite
@@ -210,15 +202,14 @@ class ErgebnisActivity : AppCompatActivity() {
         append("klar %.0f %%   ·   milchig %.0f %%   ·   bernstein %.0f %%".format(
             e.prozent(Klasse.KLAR), e.prozent(Klasse.MILCHIG), e.prozent(Klasse.BERNSTEIN)))
         if (e.n < 30) append("\n⚠ Wenige Köpfe – für eine verlässliche Aussage mehrere Stellen messen.")
-        append("\n👆 Kreis antippen = Einstufung korrigieren (klar → milchig → bernstein → kein Kopf) · neben einen Kreis tippen = Kopf nachtragen")
-        if (korrigiert.isNotEmpty() || nachgetragen.isNotEmpty()) append(" · ${korrigiert.size} korrigiert, ${nachgetragen.size} nachgetragen")
+        append("\n" + KorrekturSteuerung.HILFE + (steuerung?.zusammenfassung() ?: ""))
     }
 
     private fun speichern() {
         val e = ergebnis ?: return
         val m = markiert ?: return
         val id = System.currentTimeMillis()
-        Lernen.merke(this, korrigiert.mapNotNull { i -> e.koepfe.getOrNull(i)?.takeIf { !it.ignoriert }?.let { it to it.klasse } })
+        Lernen.merke(this, steuerung?.lernbeispiele().orEmpty())
         val wirk = Massstab.wirksam(this, e)
         val mmB = wirk.mmBreite
         // erste Messung nach dem Kalibrieren legt die Referenz-Kopfgröße für die Zoomerkennung fest
@@ -254,6 +245,7 @@ class ErgebnisActivity : AppCompatActivity() {
             .setPositiveButton("Los") { _, _ ->
                 kalibrieren = true
                 massPunkte.clear(); bildAnsicht.punkte = emptyList()
+                steuerung?.loese()
                 bildAnsicht.setzeBild(q)
                 werte.text = "📏 Ersten Punkt antippen …"
                 bildAnsicht.beiTipp = { x, y -> massPunkt(x, y) }
@@ -291,7 +283,8 @@ class ErgebnisActivity : AppCompatActivity() {
 
     private fun beendeKalibrierung() {
         kalibrieren = false
-        bildAnsicht.beiTipp = { x, y -> korrigiere(x, y) }; bildAnsicht.punkte = emptyList()
+        bildAnsicht.beiTipp = null; bildAnsicht.punkte = emptyList()
+        steuerung?.binde()
         markiert?.let { bildAnsicht.setzeBild(it) }
         ergebnis?.let { werte.text = beschreibe(it) }
     }

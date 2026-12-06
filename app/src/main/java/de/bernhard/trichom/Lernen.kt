@@ -135,3 +135,87 @@ object Korrektur {
         return e.copy(koepfe = e.koepfe + k) to e.koepfe.size
     }
 }
+
+/**
+ * Bedienung im Ergebnisbild (Ergebnisansicht und Papier-Proben):
+ * - Kreis antippen: klar → milchig → bernstein → kein Kopf
+ * - daneben tippen: Kopf nachtragen (wird gleich ausgewählt)
+ * - lange drücken: Kreis auswählen → im Kreis ziehen = verschieben, am gelben Punkt ziehen = Größe
+ * - mit Auswahl daneben tippen: Auswahl aufheben
+ */
+class KorrekturSteuerung(
+    private val bild: ZoomBild,
+    private val quelle: android.graphics.Bitmap,
+    private val p: Parameter,
+    var e: Ergebnis,
+    private val geaendert: (Ergebnis) -> Unit,
+) {
+    val korrigiert = HashSet<Int>()
+    val nachgetragen = HashSet<Int>()
+    val verschoben = HashSet<Int>()
+    private var gewaehlt: Int? = null
+
+    init { binde() }
+
+    /** (wieder) mit dem Bild verbinden, z. B. nach dem Maßstab-Festlegen */
+    fun binde() {
+        bild.beiTipp = { x, y -> tipp(x, y) }
+        bild.beiLangTipp = { x, y -> waehle(Korrektur.naechster(e, x, y)) }
+        bild.beiAuswahlGeaendert = { x, y, r -> verschiebe(x, y, r) }
+    }
+
+    fun loese() {
+        bild.beiTipp = null; bild.beiLangTipp = null; bild.beiAuswahlGeaendert = null; bild.auswahl = null
+        gewaehlt = null
+    }
+
+    private fun tipp(x: Float, y: Float) {
+        val i = Korrektur.naechster(e, x, y)
+        if (gewaehlt != null && i != gewaehlt) { waehle(null); return }
+        val (neu, idx) = Korrektur.tippe(e, x, y, quelle, p) ?: return
+        e = neu
+        if (i != null) korrigiert.add(idx) else { nachgetragen.add(idx); waehle(idx) }
+        zeichne()
+    }
+
+    private fun waehle(i: Int?) {
+        gewaehlt = i
+        bild.auswahl = i?.let { val k = e.koepfe[it]; floatArrayOf(k.x, k.y, k.r) }
+    }
+
+    private fun verschiebe(x: Float, y: Float, r: Float) {
+        val i = gewaehlt ?: return
+        val alt = e.koepfe[i]
+        // Farbe an der neuen Stelle neu messen, Einstufung beibehalten
+        val rgba = org.opencv.core.Mat(); org.opencv.android.Utils.bitmapToMat(quelle, rgba)
+        val rgb = org.opencv.core.Mat(); org.opencv.imgproc.Imgproc.cvtColor(rgba, rgb, org.opencv.imgproc.Imgproc.COLOR_RGBA2RGB)
+        rgba.release()
+        val k = Detector.kopfAn(rgb, x, y, r, p)?.copy(klasse = alt.klasse, ignoriert = alt.ignoriert) ?: alt.copy(x = x, y = y, r = r)
+        rgb.release()
+        e = Korrektur.ersetze(e, i, k)
+        verschoben.add(i)
+        zeichne()
+    }
+
+    private fun zeichne() {
+        bild.ersetzeBild(Zeichnen.markiert(quelle, e))
+        geaendert(e)
+    }
+
+    /** korrigierte Köpfe als Lernbeispiele */
+    fun lernbeispiele() = korrigiert.mapNotNull { i -> e.koepfe.getOrNull(i)?.takeIf { !it.ignoriert }?.let { it to it.klasse } }
+
+    fun zusammenfassung(): String {
+        val teile = listOfNotNull(
+            korrigiert.size.takeIf { it > 0 }?.let { "$it korrigiert" },
+            nachgetragen.size.takeIf { it > 0 }?.let { "$it nachgetragen" },
+            verschoben.size.takeIf { it > 0 }?.let { "$it angepasst" },
+        )
+        return if (teile.isEmpty()) "" else " · " + teile.joinToString(", ")
+    }
+
+    companion object {
+        const val HILFE = "👆 Kreis antippen = Einstufung (klar → milchig → bernstein → kein Kopf) · daneben tippen = Kopf nachtragen · " +
+            "lange drücken = auswählen, dann im Kreis ziehen = verschieben, am gelben Punkt ziehen = Größe"
+    }
+}
