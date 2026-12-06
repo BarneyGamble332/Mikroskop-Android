@@ -55,41 +55,68 @@ class KopfOverlay @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
     }
 }
 
-/** Einfaches Liniendiagramm: Anteil klar / milchig / bernstein über die Zeit. */
+/**
+ * Gestapeltes Balkendiagramm: ein Balken je Messung (100 %), unten bernstein, dann milchig, oben klar,
+ * Prozentwerte auf den Abschnitten; darunter Datum und Phasenwoche. Breiter als der Bildschirm -> seitlich wischen.
+ */
 class VerlaufDiagramm @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
     private var daten: List<Messung> = emptyList()
+    /** Phasenwoche je Messung, z. B. "BW3" (optional) */
+    var phase: (Messung) -> String? = { null }
     private val dichte = resources.displayMetrics.density
-    private val linie = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * dichte }
-    private val punkt = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val raster = Paint().apply { color = Color.argb(50, 255, 255, 255); strokeWidth = 1f }
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(170, 255, 255, 255); textSize = 11f * dichte }
+    private val balkenB = 46f * dichte
+    private val abstand = 10f * dichte
+    private val links = 30f * dichte
+    private val unten = 34f * dichte
+    private val oben = 6f * dichte
+    private val flaeche = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val raster = Paint().apply { color = Color.argb(45, 255, 255, 255); strokeWidth = 1f }
+    private val achse = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(170, 255, 255, 255); textSize = 10f * dichte }
+    private val wert = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 11f * dichte; textAlign = Paint.Align.CENTER; isFakeBoldText = true
+    }
+    private val datum = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(200, 255, 255, 255); textSize = 10f * dichte; textAlign = Paint.Align.CENTER
+    }
+    private val fmt = SimpleDateFormat("dd.MM.", Locale.GERMANY)
 
-    fun zeige(m: List<Messung>) { daten = m.sortedBy { it.zeit }; invalidate() }
+    fun zeige(m: List<Messung>) { daten = m.sortedBy { it.zeit }; requestLayout(); invalidate() }
+
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val minB = resources.displayMetrics.widthPixels - (24 * dichte).toInt()
+        val noetig = (links + daten.size * (balkenB + abstand) + abstand).toInt()
+        setMeasuredDimension(maxOf(minB, noetig), MeasureSpec.getSize(hSpec))
+    }
 
     override fun onDraw(c: Canvas) {
-        val l = 34f * dichte; val r = width - 10f * dichte; val o = 10f * dichte; val u = height - 24f * dichte
+        val u = height - unten
+        val hoehe = u - oben
         for (p in 0..100 step 25) {
-            val y = u - (u - o) * p / 100f
-            c.drawLine(l, y, r, y, raster)
-            c.drawText("$p %", 2f * dichte, y + 4f * dichte, text)
+            val y = u - hoehe * p / 100f
+            c.drawLine(links, y, width.toFloat(), y, raster)
+            c.drawText("$p", 2f * dichte, y + 4f * dichte, achse)
         }
-        if (daten.isEmpty()) { c.drawText("Noch keine Messungen", l + 10 * dichte, (o + u) / 2, text); return }
-        val t0 = daten.first().zeit; val t1 = daten.last().zeit
-        fun xVon(t: Long) = if (t1 == t0) (l + r) / 2 else l + (r - l) * (t - t0).toFloat() / (t1 - t0)
-        fun yVon(p: Float) = u - (u - o) * p / 100f
-        val fmt = SimpleDateFormat("dd.MM.", Locale.GERMANY)
-        c.drawText(fmt.format(Date(t0)), l, height - 6f * dichte, text)
-        if (t1 != t0) c.drawText(fmt.format(Date(t1)), r - 40f * dichte, height - 6f * dichte, text)
-        for (k in Klasse.values()) {
-            linie.color = Zeichnen.farbe(k); punkt.color = Zeichnen.farbe(k)
-            val pfad = Path()
-            daten.forEachIndexed { i, m ->
-                val wert = m.prozent(when (k) { Klasse.KLAR -> m.klar; Klasse.MILCHIG -> m.milchig; Klasse.BERNSTEIN -> m.bernstein })
-                val x = xVon(m.zeit); val y = yVon(wert)
-                if (i == 0) pfad.moveTo(x, y) else pfad.lineTo(x, y)
-                c.drawCircle(x, y, 3.5f * dichte, punkt)
+        if (daten.isEmpty()) { c.drawText("Noch keine Messungen", links + 10 * dichte, u - hoehe / 2, achse); return }
+        daten.forEachIndexed { i, m ->
+            val x0 = links + abstand + i * (balkenB + abstand)
+            val x1 = x0 + balkenB
+            var y = u
+            // von unten: bernstein, milchig, klar
+            for ((k, anzahl) in listOf(Klasse.BERNSTEIN to m.bernstein, Klasse.MILCHIG to m.milchig, Klasse.KLAR to m.klar)) {
+                val pz = m.prozent(anzahl)
+                if (pz <= 0f) continue
+                val h = hoehe * pz / 100f
+                flaeche.color = Zeichnen.farbe(k)
+                flaeche.alpha = if (k == Klasse.MILCHIG) 225 else 255
+                c.drawRect(x0, y - h, x1, y, flaeche)
+                if (h >= 13f * dichte) {
+                    wert.color = if (k == Klasse.KLAR) Color.rgb(10, 40, 50) else Color.rgb(15, 20, 16)
+                    c.drawText("%.0f".format(pz), (x0 + x1) / 2, y - h / 2 + 4f * dichte, wert)
+                }
+                y -= h
             }
-            c.drawPath(pfad, linie)
+            c.drawText(fmt.format(Date(m.zeit)), (x0 + x1) / 2, u + 13f * dichte, datum)
+            phase(m)?.let { c.drawText(it, (x0 + x1) / 2, u + 26f * dichte, datum) }
         }
     }
 }

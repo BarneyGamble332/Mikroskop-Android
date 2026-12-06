@@ -16,7 +16,7 @@ Messen, Papier-Messung, Auto-Serie) · **📊 Auswertung** (Verlauf, Diagramm, C
 2. Oben die **Pflanze** antippen.
 3. Live-Bild scharf stellen (unscharfe Bereiche werden abgedunkelt und nicht gezählt).
 4. **MESSEN** → Auswertung in voller Auflösung → mit Notiz **Speichern**.
-5. **📊 Auswertung** (untere Leiste): Diagramm der Anteile über die Zeit, Liste mit Vorschaubildern, Einträge anderer Pflanze zuordnen, CSV-Export.
+5. **📊 Auswertung** (untere Leiste): gestapeltes Balkendiagramm (ein Balken je Messung, Prozent auf den Balken, Datum + Phasenwoche), Liste mit Vorschaubildern, Einträge anderer Pflanze zuordnen, CSV-Export.
 6. **📷 Foto**: Foto mit der normalen Handykamera, wird der gewählten Pflanze zugeordnet.
 
 **Pflanzen**: Leiste oben – antippen = wählen, lange drücken = umbenennen/löschen, ＋ = neu.

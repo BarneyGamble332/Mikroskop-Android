@@ -30,6 +30,7 @@ class VerlaufActivity : AppCompatActivity() {
 
     private lateinit var auswahl: Spinner
     private lateinit var diagramm: VerlaufDiagramm
+    private lateinit var diagrammScroll: android.widget.HorizontalScrollView
     private lateinit var liste: ListView
     private var gezeigt: List<Messung> = emptyList()
     private val fmt = SimpleDateFormat("dd.MM.yyyy  HH:mm", Locale.GERMANY)
@@ -48,7 +49,25 @@ class VerlaufActivity : AppCompatActivity() {
         auswahl = Spinner(this)
         wurzel.addView(auswahl)
         diagramm = VerlaufDiagramm(this)
-        wurzel.addView(diagramm, LinearLayout.LayoutParams(MATCH_PARENT, (200 * d).toInt()))
+        diagramm.phase = { m ->
+            Pflanzen.info(this, m.pflanze)?.phaseAm(
+                java.time.Instant.ofEpochMilli(m.zeit).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            )?.let { (p, t) -> phasenWoche(p, t) }
+        }
+        diagrammScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(diagramm, android.widget.FrameLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
+        }
+        wurzel.addView(diagrammScroll, LinearLayout.LayoutParams(MATCH_PARENT, (220 * d).toInt()))
+        wurzel.addView(TextView(this).apply {
+            val sp = android.text.SpannableStringBuilder()
+            for (k in listOf(Klasse.KLAR, Klasse.MILCHIG, Klasse.BERNSTEIN)) {
+                val st = sp.length; sp.append("■ ${k.anzeige}   ")
+                sp.setSpan(android.text.style.ForegroundColorSpan(Zeichnen.farbe(k)), st, st + 1, 0)
+            }
+            sp.append("(Prozent je Messung)")
+            text = sp; textSize = 12f; setTextColor(ContextCompat.getColor(this@VerlaufActivity, R.color.text2))
+        })
         wurzel.addView(TextView(this).apply {
             text = "Antippen: alle Bilder ansehen und nachbearbeiten · Lange drücken: Pflanze ändern oder löschen"; textSize = 12f
             setTextColor(ContextCompat.getColor(this@VerlaufActivity, R.color.text2))
@@ -123,6 +142,8 @@ class VerlaufActivity : AppCompatActivity() {
         val alle = Messungen.alle(this)
         gezeigt = (if (p == null || p == "Alle Pflanzen") alle else alle.filter { it.pflanze == p }).reversed()
         diagramm.zeige(gezeigt.filter { !it.istFoto })
+        // neueste Messungen sichtbar
+        diagrammScroll.post { diagrammScroll.fullScroll(android.view.View.FOCUS_RIGHT) }
         val d = resources.displayMetrics.density
         liste.adapter = object : BaseAdapter() {
             override fun getCount() = gezeigt.size
