@@ -41,6 +41,8 @@ data class PflanzeInfo(
     val trocknung: LocalDate? = null,
     val lagerung: LocalDate? = null,
     val notizen: List<Notiz> = emptyList(),
+    /** Kürzel für den Kalender (leer = automatisch) */
+    val kuerzel: String = "",
 ) {
     fun beginn(p: Phase) = when (p) {
         Phase.WACHSTUM -> wachstum; Phase.BLUETE -> bluete
@@ -58,6 +60,7 @@ data class PflanzeInfo(
 
     fun json() = JSONObject().apply {
         put("name", name)
+        if (kuerzel.isNotBlank()) put("kuerzel", kuerzel)
         wachstum?.let { put("wachstum", it.toString()) }
         bluete?.let { put("bluete", it.toString()) }
         trocknung?.let { put("trocknung", it.toString()) }
@@ -71,6 +74,7 @@ data class PflanzeInfo(
             o.getString("name"), datum(o, "wachstum"), datum(o, "bluete"), datum(o, "trocknung"), datum(o, "lagerung"),
             o.optJSONArray("notizen")?.let { a -> (0 until a.length()).mapNotNull { runCatching { Notiz.aus(a.getJSONObject(it)) }.getOrNull() } }
                 ?: emptyList(),
+            o.optString("kuerzel"),
         )
     }
 }
@@ -148,6 +152,21 @@ object Pflanzen {
     fun loescheNotiz(ctx: Context, pflanze: String, id: Long) {
         val p = info(ctx, pflanze) ?: return
         aendere(ctx, p.copy(notizen = p.notizen.filter { it.id != id }))
+    }
+
+    /** Kürzel je Pflanze (eigene oder automatisch: erste 3 Buchstaben, eindeutig gemacht) */
+    fun kuerzel(l: List<PflanzeInfo>): Map<String, String> {
+        val erg = LinkedHashMap<String, String>()
+        val vergeben = HashSet<String>()
+        for (p in l) if (p.kuerzel.isNotBlank()) { erg[p.name] = p.kuerzel.uppercase(); vergeben.add(p.kuerzel.uppercase()) }
+        for (p in l) {
+            if (p.name in erg) continue
+            val basis = p.name.filter { it.isLetterOrDigit() }.take(3).uppercase().ifBlank { "PFL" }
+            var k = basis; var i = 2
+            while (k in vergeben) { k = basis.take(2) + i; i++ }
+            erg[p.name] = k; vergeben.add(k)
+        }
+        return erg
     }
 
     /** Kurzanzeige für die Pflanzen-Leiste, z. B. "B23" */

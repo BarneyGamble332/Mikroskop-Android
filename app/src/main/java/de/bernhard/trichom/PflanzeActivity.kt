@@ -92,6 +92,25 @@ class PflanzeActivity : AppCompatActivity() {
             textSize = 16f; setTextColor(heute?.first?.farbe ?: text2); setPadding(0, pad / 4, 0, pad / 2)
         })
 
+        // ---- Kürzel für den Kalender
+        val kuerzel = Pflanzen.kuerzel(Pflanzen.infos(this))[p.name] ?: ""
+        inhalt.addView(Button(this).apply {
+            this.text = "Kürzel im Kalender: $kuerzel  ✎"
+            setOnClickListener {
+                val feld = EditText(this@PflanzeActivity).apply {
+                    setText(p.kuerzel.ifBlank { kuerzel }); setSingleLine(); selectAll()
+                    filters = arrayOf(android.text.InputFilter.LengthFilter(5), android.text.InputFilter.AllCaps())
+                }
+                AlertDialog.Builder(this@PflanzeActivity).setTitle("Kürzel (bis 5 Zeichen)").setView(feld)
+                    .setPositiveButton("OK") { _, _ ->
+                        Pflanzen.aendere(this@PflanzeActivity, p.copy(kuerzel = feld.text.toString().trim().uppercase()))
+                        aufbauen()
+                    }
+                    .setNeutralButton("Automatisch") { _, _ -> Pflanzen.aendere(this@PflanzeActivity, p.copy(kuerzel = "")); aufbauen() }
+                    .setNegativeButton("Abbrechen", null).show()
+            }
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+
         // ---- Phasen
         inhalt.addView(TextView(this).apply { this.text = "Phasen (jeweils Tag 1)"; textSize = 16f; setTextColor(text); setPadding(0, pad, 0, 0) })
         inhalt.addView(TextView(this).apply {
