@@ -19,7 +19,9 @@ Messen, Papier-Messung, Auto-Serie) · **📊 Auswertung** (Verlauf, Diagramm, C
 5. **📊 Auswertung** (untere Leiste): gestapeltes Balkendiagramm (ein Balken je Messung, Prozent auf den Balken, Datum + Phasenwoche), Liste mit Vorschaubildern, Einträge anderer Pflanze zuordnen, CSV-Export.
 6. **📷 Foto**: Foto mit der normalen Handykamera, wird der gewählten Pflanze zugeordnet.
 
-**Pflanzen**: Leiste oben – antippen = wählen, lange drücken = umbenennen/löschen, ＋ = neu.
+**Pflanzen**: im 📅 Kalender verwalten – Pflanzenzeile unter dem Monat (antippen = Pflanzenmenü mit Phasen,
+Notizen, Kürzel, Umbenennen, Löschen) und „＋ Neue Pflanze“ (Name + Wachstum Tag 1). Im Mikroskop-Bereich wählt die
+Leiste oben nur die aktive Pflanze (lange drücken = Pflanzenmenü).
 **Ablage**: Alle Bilder liegen unter `Bilder/TrichomScope/<Pflanze>/` (Galerie-Album je Pflanze):
 `<Pflanze>_<Phase>_Messung_…jpg` (ausgewertet), `…_original.jpg` (Mikroskopbild), `<Pflanze>_<Phase>_Foto_…jpg`
 (Handykamera), z. B. `Gorilla_BW3_Messung_2026-12-06_07-41-00.jpg` (BW3 = Blüte Woche 3).

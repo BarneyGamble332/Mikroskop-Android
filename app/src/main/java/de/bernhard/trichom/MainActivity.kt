@@ -951,50 +951,10 @@ class MainActivity : AppCompatActivity() {
         }
         for (p in Pflanzen.alle(this)) {
             val ph = Pflanzen.kurzPhase(this, p)?.let { " · $it" } ?: ""
-            chip("🌿 $p$ph", p == aktiv, { Pflanzen.waehle(this, p); zeigePflanzen() }, { pflanzeBearbeiten(p) })
+            chip("🌿 $p$ph", p == aktiv, { Pflanzen.waehle(this, p); zeigePflanzen() }, {
+                startActivity(Intent(this, PflanzeActivity::class.java).putExtra(PflanzeActivity.PFLANZE, p))
+            })
         }
-        chip("＋", false, { neuePflanze() })
-    }
-
-    private fun neuePflanze() {
-        val feld = EditText(this).apply { hint = "Name, z. B. Sorte oder Nummer"; setSingleLine() }
-        AlertDialog.Builder(this).setTitle("Neue Pflanze").setView(feld)
-            .setPositiveButton("Anlegen") { _, _ ->
-                val n = feld.text.toString().trim()
-                if (!Pflanzen.neu(this, n)) {
-                    Toast.makeText(this, "Name leer oder schon vorhanden", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(this, "Wachstum Tag 1 = heute – im Pflanzenmenü änderbar", Toast.LENGTH_LONG).show()
-                    startActivity(Intent(this, PflanzeActivity::class.java).putExtra(PflanzeActivity.PFLANZE, n))
-                }
-                zeigePflanzen()
-            }
-            .setNegativeButton("Abbrechen", null).show()
-    }
-
-    private fun pflanzeBearbeiten(p: String) {
-        val anzahl = Messungen.alle(this).count { it.pflanze == p }
-        AlertDialog.Builder(this).setTitle("🌿 $p")
-            .setItems(arrayOf("Phasen & Notizen", "Umbenennen", "Löschen")) { _, i ->
-                if (i == 0) {
-                    startActivity(Intent(this, PflanzeActivity::class.java).putExtra(PflanzeActivity.PFLANZE, p))
-                } else if (i == 1) {
-                    val feld = EditText(this).apply { setText(p); setSingleLine(); selectAll() }
-                    AlertDialog.Builder(this).setTitle("Umbenennen").setView(feld)
-                        .setPositiveButton("OK") { _, _ ->
-                            if (!Pflanzen.umbenennen(this, p, feld.text.toString().trim()))
-                                Toast.makeText(this, "Name leer oder schon vorhanden", Toast.LENGTH_SHORT).show()
-                            zeigePflanzen()
-                        }
-                        .setNegativeButton("Abbrechen", null).show()
-                } else {
-                    AlertDialog.Builder(this).setTitle("„$p“ löschen?")
-                        .setMessage(if (anzahl == 0) "Die Pflanze hat noch keine Einträge."
-                            else "$anzahl Einträge (Messungen und Fotos) samt Bildern werden endgültig gelöscht.")
-                        .setPositiveButton("Löschen") { _, _ -> Pflanzen.loesche(this, p); zeigePflanzen() }
-                        .setNegativeButton("Abbrechen", null).show()
-                }
-            }.show()
     }
 
     // ------------------------------------------------------------ Foto mit der Handykamera

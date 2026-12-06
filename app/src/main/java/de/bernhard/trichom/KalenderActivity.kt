@@ -59,6 +59,25 @@ class KalenderActivity : AppCompatActivity() {
         kopf.addView(Button(this).apply { this.text = "▶"; setOnClickListener { monat = monat.plusMonths(1); aufbauen() } })
         inhalt.addView(kopf)
 
+        // Pflanzen: antippen = Pflanzenmenü, ＋ = neue Pflanze (auch Pflanzen in Lagerung)
+        val kz0 = Pflanzen.kuerzel(pflanzen)
+        val reihe = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, pad / 2, 0, pad / 4) }
+        fun chip(t: String, an: Boolean, klick: () -> Unit) = reihe.addView(TextView(this).apply {
+            this.text = t; textSize = 14f
+            setPadding((12 * d).toInt(), (6 * d).toInt(), (12 * d).toInt(), (6 * d).toInt())
+            setBackgroundResource(if (an) R.drawable.chip_an else R.drawable.chip_aus)
+            setTextColor(if (an) 0xFF0F1410.toInt() else ContextCompat.getColor(this@KalenderActivity, R.color.text))
+            setOnClickListener { klick() }
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = (6 * d).toInt() })
+        for (p in pflanzen) {
+            val ph = p.phaseAm(LocalDate.now())?.let { (x, t) -> if (x == Phase.LAGERUNG) " · Lager" else " · " + phasenWoche(x, t) } ?: ""
+            chip("${kz0[p.name]}$ph", false) { oeffnePflanze(p.name) }
+        }
+        chip("＋ Neue Pflanze", true) { NeuePflanze.zeige(this) { aufbauen() } }
+        inhalt.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false; addView(reihe)
+        })
+
         // Wochentage
         val wt = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, pad / 2, 0, pad / 3) }
         for (n in listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")) wt.addView(TextView(this).apply {

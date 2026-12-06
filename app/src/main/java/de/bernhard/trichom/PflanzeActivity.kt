@@ -60,6 +60,35 @@ object NotizDialog {
     }
 }
 
+/** Neue Pflanze anlegen: Name + Wachstum Tag 1, danach Pflanzenmenü öffnen. */
+object NeuePflanze {
+    fun zeige(a: Activity, nachher: () -> Unit = {}) {
+        var start = LocalDate.now()
+        val d = a.resources.displayMetrics.density
+        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding((20 * d).toInt(), (8 * d).toInt(), (20 * d).toInt(), 0) }
+        val feld = EditText(a).apply { hint = "Name, z. B. Sorte oder Nummer"; setSingleLine() }
+        val datum = Button(a)
+        fun zeigeDatum() { datum.text = "Wachstum Tag 1: " + start.format(NotizDialog.fmt) }
+        zeigeDatum()
+        datum.setOnClickListener {
+            DatePickerDialog(a, { _, j, m, t -> start = LocalDate.of(j, m + 1, t); zeigeDatum() },
+                start.year, start.monthValue - 1, start.dayOfMonth).show()
+        }
+        box.addView(feld); box.addView(datum)
+        AlertDialog.Builder(a).setTitle("🌿 Neue Pflanze").setView(box)
+            .setPositiveButton("Anlegen") { _, _ ->
+                val n = feld.text.toString().trim()
+                if (!Pflanzen.neu(a, n, start)) {
+                    Toast.makeText(a, "Name leer oder schon vorhanden", Toast.LENGTH_SHORT).show()
+                } else {
+                    a.startActivity(Intent(a, PflanzeActivity::class.java).putExtra(PflanzeActivity.PFLANZE, n))
+                }
+                nachher()
+            }
+            .setNegativeButton("Abbrechen", null).show()
+    }
+}
+
 /** Untermenü einer Pflanze: Phasen (Tag 1 je Phase) und Notizen. */
 class PflanzeActivity : AppCompatActivity() {
 
@@ -173,6 +202,34 @@ class PflanzeActivity : AppCompatActivity() {
                 }
             })
         }
+
+        // ---- Umbenennen / Löschen
+        val verwalten = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        verwalten.addView(Button(this).apply {
+            this.text = "Umbenennen"
+            setOnClickListener {
+                val feld = EditText(this@PflanzeActivity).apply { setText(p.name); setSingleLine(); selectAll() }
+                AlertDialog.Builder(this@PflanzeActivity).setTitle("Umbenennen").setView(feld)
+                    .setPositiveButton("OK") { _, _ ->
+                        val neu = feld.text.toString().trim()
+                        if (Pflanzen.umbenennen(this@PflanzeActivity, p.name, neu)) { name = neu; aufbauen() }
+                        else Toast.makeText(this@PflanzeActivity, "Name leer oder schon vorhanden", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Abbrechen", null).show()
+            }
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        verwalten.addView(Button(this).apply {
+            this.text = "Löschen"
+            setOnClickListener {
+                val anzahl = Messungen.alle(this@PflanzeActivity).count { it.pflanze == p.name }
+                AlertDialog.Builder(this@PflanzeActivity).setTitle("„${p.name}“ löschen?")
+                    .setMessage(if (anzahl == 0) "Die Pflanze hat noch keine Messungen oder Fotos. Notizen und Phasen werden gelöscht."
+                        else "$anzahl Einträge (Messungen und Fotos) samt Bildern sowie alle Notizen werden endgültig gelöscht.")
+                    .setPositiveButton("Löschen") { _, _ -> Pflanzen.loesche(this@PflanzeActivity, p.name); finish() }
+                    .setNegativeButton("Abbrechen", null).show()
+            }
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        inhalt.addView(verwalten, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad })
 
         // ---- Messungen
         val anzahl = Messungen.alle(this).count { it.pflanze == p.name }
