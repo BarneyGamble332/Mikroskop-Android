@@ -20,7 +20,14 @@ object Growroom {
     const val TYP = "_trichom._tcp."
 
     data class Foto(val name: String, val zeit: Long, val groesse: Long, val gespeichert: String = "")
-    data class Messwert(val zeit: Long, val temp: Float, val quelle: String)
+    /** quelle "akku" (Akku des Mini-Handys) oder "govee" (Raumthermometer mit Luftfeuchte) */
+    data class Messwert(val zeit: Long, val temp: Float, val quelle: String, val feuchte: Float? = null)
+
+    /** Luft-VPD in kPa (Dampfdruckdefizit) aus Temperatur und relativer Feuchte */
+    fun vpd(temp: Float, feuchte: Float): Float {
+        val svp = 0.6108 * Math.exp(17.27 * temp / (temp + 237.3))
+        return (svp * (1 - feuchte / 100.0)).toFloat()
+    }
 
     // ---------------------------------------------------------------- Adresse
     fun adresse(ctx: Context): String = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getString("adresse", "") ?: ""
@@ -133,7 +140,8 @@ object Growroom {
     fun temperaturen(ctx: Context): List<Messwert> {
         val f = tempDatei(ctx); if (!f.exists()) return emptyList()
         return f.readLines().mapNotNull { z ->
-            val t = z.split(";"); runCatching { Messwert(t[0].toLong(), t[1].toFloat(), t.getOrElse(2) { "akku" }) }.getOrNull()
+            val t = z.split(";")
+            runCatching { Messwert(t[0].toLong(), t[1].toFloat(), t.getOrElse(2) { "akku" }, t.getOrNull(3)?.toFloatOrNull()) }.getOrNull()
         }
     }
 
@@ -146,8 +154,13 @@ object Growroom {
         val bekannt = temperaturen(ctx)
         val seit = bekannt.lastOrNull()?.zeit ?: 0L
         val a = JSONArray(String(hole(adresse, "/temperaturen?seit=$seit")))
-        val neueTemp = (0 until a.length()).map { i -> a.getJSONArray(i).let { Messwert(it.getLong(0), it.getDouble(1).toFloat(), it.optString(2, "akku")) } }
-        if (neueTemp.isNotEmpty()) tempDatei(ctx).appendText(neueTemp.joinToString("") { "${it.zeit};${it.temp};${it.quelle}\n" })
+        val neueTemp = (0 until a.length()).map { i ->
+            a.getJSONArray(i).let { Messwert(it.getLong(0), it.getDouble(1).toFloat(), it.optString(2, "akku"),
+                if (it.length() > 3) it.getDouble(3).toFloat() else null) }
+        }
+        if (neueTemp.isNotEmpty()) tempDatei(ctx).appendText(neueTemp.joinToString("") {
+            "${it.zeit};${it.temp};${it.quelle}" + (it.feuchte?.let { f -> ";$f" } ?: "") + "\n"
+        })
 
         // Fotos
         val liste = fotos(ctx).toMutableList()

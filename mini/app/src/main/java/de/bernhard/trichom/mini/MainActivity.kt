@@ -108,6 +108,12 @@ class MainActivity : AppCompatActivity() {
             }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad })
 
+        // Raumthermometer
+        inhalt.addView(Button(this).apply {
+            this.text = "🌡 Govee-Thermometer suchen / wählen"
+            setOnClickListener { thermometerWaehlen() }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
         // Drehung
         inhalt.addView(Button(this).apply {
             fun beschrift() { this.text = "↻ Fotos zusätzlich drehen: ${MiniEinstellungen.drehung(this@MainActivity)}°" }
@@ -154,7 +160,10 @@ class MainActivity : AppCompatActivity() {
             if (l) append(" – ${UeberwachungsDienst.zustand}")
             append("\nWLAN-Adresse: ${MiniNetz.adresse(this@MainActivity)}")
             append("\nAkku: ${MiniSpeicher.akkuProzent(this@MainActivity)} %" + if (MiniSpeicher.laedt(this@MainActivity)) " (lädt)" else " ⚠ nicht am Ladekabel")
-            append("\nTemperatur (Akku): " + (t?.let { "%.1f °C um %s".format(it.second, fmt.format(Date(it.first))) } ?: "–"))
+            val r = MiniSpeicher.letzterRaumwert(this@MainActivity)
+            append("\nRaum (Govee): " + (r?.let { "%.1f °C · %.0f %% um %s".format(it.temp, it.feuchte ?: 0f, fmt.format(Date(it.zeit))) } ?: "–"))
+            if (l) append(" (${UeberwachungsDienst.raumZustand})")
+            append("\nTemperatur (Akku): " + (t?.let { "%.1f °C um %s".format(it.temp, fmt.format(Date(it.zeit))) } ?: "–"))
             append("\nFotos gespeichert: ${MiniSpeicher.fotos(this@MainActivity).size}")
         }
         startKnopf.text = if (l) "■ Überwachung stoppen" else "▶ Überwachung starten"
@@ -192,6 +201,53 @@ class MainActivity : AppCompatActivity() {
             text = "Keine Fotozeiten – es werden nur Temperaturen aufgezeichnet."
             setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text2))
         })
+    }
+
+    private val btRechte = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (Govee.rechteFehlen(this).isEmpty()) thermometerWaehlen()
+        else status.text = "Ohne Standort-/Bluetooth-Berechtigung kann Android keine Thermometer finden."
+    }
+
+    /** nach Govee-Geräten suchen und eines auswählen */
+    private fun thermometerWaehlen() {
+        val fehlt = Govee.rechteFehlen(this)
+        if (fehlt.isNotEmpty()) {
+            AlertDialog.Builder(this).setTitle("Berechtigung")
+                .setMessage("Android verlangt für die Bluetooth-Suche die Standort-Berechtigung. Der Standort selbst wird nicht verwendet.\n\n" +
+                    "Wichtig: Standort (GPS) und Bluetooth am Handy müssen eingeschaltet sein.")
+                .setPositiveButton("Weiter") { _, _ -> btRechte.launch(fehlt.toTypedArray()) }
+                .setNegativeButton("Abbrechen", null).show()
+            return
+        }
+        if (!Govee.bluetoothAn(this)) {
+            AlertDialog.Builder(this).setMessage("Bitte zuerst Bluetooth einschalten.").setPositiveButton("OK", null).show(); return
+        }
+        val warte = AlertDialog.Builder(this).setTitle("Suche Thermometer …")
+            .setMessage("Bis zu 25 Sekunden. Das Thermometer muss in der Nähe sein.").setCancelable(false).show()
+        Govee.gesehen.clear()
+        val vorher = MiniEinstellungen.sensor(this)
+        MiniEinstellungen.setzeSensor(this, "")
+        Govee.messe(this) { _ ->
+            MiniEinstellungen.setzeSensor(this, vorher)
+            warte.dismiss()
+            val liste = Govee.gesehen.values.sortedByDescending { it.rssi }
+            if (liste.isEmpty()) {
+                AlertDialog.Builder(this).setTitle("Nichts gefunden")
+                    .setMessage("Kein Govee-Thermometer empfangen.\n\n• Standort (GPS) am Handy einschalten – ohne liefert Android 10 keine Bluetooth-Ergebnisse.\n• Batterien im Thermometer prüfen.\n• Näher ans Handy legen.")
+                    .setPositiveButton("OK", null).show()
+                return@messe
+            }
+            val texte = liste.map { m ->
+                (if (m.adresse.equals(vorher, true)) "✓ " else "") +
+                    "${m.name.ifBlank { "Govee" }}  ${"%.1f".format(m.temp)} °C · ${"%.0f".format(m.feuchte)} %  (Akku ${m.akku} %, Signal ${m.rssi})"
+            }.toTypedArray() + "Immer das nächste Gerät verwenden"
+            AlertDialog.Builder(this).setTitle("Thermometer wählen")
+                .setItems(texte) { _, i ->
+                    MiniEinstellungen.setzeSensor(this, liste.getOrNull(i)?.adresse ?: "")
+                    liste.getOrNull(i)?.let { MiniSpeicher.merkeTemperatur(this, System.currentTimeMillis(), it.temp, "govee", it.feuchte) }
+                    zeigeStatus()
+                }.show()
+        }
     }
 
     private fun schalte() {

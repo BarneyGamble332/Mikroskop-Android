@@ -16,7 +16,7 @@ import kotlin.concurrent.thread
  *   /info                    Gerät, Fotozeiten, aktuelle Temperatur
  *   /fotos?seit=MS           Liste der Fotos (Name, Zeit, Größe)
  *   /foto/NAME, /vorschau/NAME   JPEG
- *   /temperaturen?seit=MS    [[zeit, temp, quelle], …]
+ *   /temperaturen?seit=MS    [[zeit, temp, quelle, feuchte?], …]
  *   /jetztfoto               sofort ein Foto aufnehmen
  *   /loeschen/NAME           Foto (und Vorschau) löschen
  */
@@ -25,7 +25,7 @@ class Server(
     private val info: () -> JSONObject,
     private val fotos: () -> List<File>,
     private val vorschau: (String) -> File?,
-    private val temperaturen: (Long) -> List<Triple<Long, Float, String>>,
+    private val temperaturen: (Long) -> List<Wert>,
     private val jetztFoto: () -> Unit,
     private val zeitVon: (String) -> Long,
     private val loeschen: (String) -> Boolean,
@@ -79,7 +79,9 @@ class Server(
             pfad == "/temperaturen" -> {
                 val seit = abfrage["seit"]?.toLongOrNull() ?: 0L
                 val a = JSONArray()
-                for ((z, t, q) in temperaturen(seit)) a.put(JSONArray().put(z).put(t.toDouble()).put(q))
+                for (w in temperaturen(seit)) a.put(JSONArray().put(w.zeit).put(w.temp.toDouble()).put(w.quelle).apply {
+                    w.feuchte?.let { put(it.toDouble()) }
+                })
                 json(aus, a.toString())
             }
             pfad == "/jetztfoto" -> { jetztFoto(); json(aus, "{\"ok\":true}") }

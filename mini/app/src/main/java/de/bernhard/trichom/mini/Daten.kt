@@ -35,6 +35,10 @@ object MiniEinstellungen {
     fun drehung(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getInt("drehung", 0)
     fun setzeDrehung(ctx: Context, g: Int) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putInt("drehung", g).apply()
 
+    /** gewähltes Govee-Thermometer (Bluetooth-Adresse), leer = nächstes Gerät */
+    fun sensor(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getString("sensor", "") ?: ""
+    fun setzeSensor(ctx: Context, a: String) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putString("sensor", a).apply()
+
     fun aktiv(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getBoolean("aktiv", false)
     fun setzeAktiv(ctx: Context, an: Boolean) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putBoolean("aktiv", an).apply()
 
@@ -42,6 +46,9 @@ object MiniEinstellungen {
     fun letzteAusloesung(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getString("letzte", "") ?: ""
     fun setzeLetzteAusloesung(ctx: Context, s: String) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putString("letzte", s).apply()
 }
+
+/** ein Messwert: quelle "akku" (Akkutemperatur) oder "govee" (Raumthermometer, mit Luftfeuchte) */
+data class Wert(val zeit: Long, val temp: Float, val quelle: String, val feuchte: Float? = null)
 
 /** Fotos und Temperaturen in den App-Dateien */
 object MiniSpeicher {
@@ -78,21 +85,25 @@ object MiniSpeicher {
         return i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
     }
 
-    /** Messwert anhängen: zeit;temp;quelle */
+    /** Messwert anhängen: zeit;temp;quelle[;feuchte] */
     @Synchronized
-    fun merkeTemperatur(ctx: Context, zeit: Long, temp: Float, quelle: String = "akku") {
-        tempDatei(ctx).appendText("$zeit;${"%.1f".format(Locale.US, temp)};$quelle\n")
+    fun merkeTemperatur(ctx: Context, zeit: Long, temp: Float, quelle: String = "akku", feuchte: Float? = null) {
+        val f = feuchte?.let { ";" + "%.1f".format(Locale.US, it) } ?: ""
+        tempDatei(ctx).appendText("$zeit;${"%.1f".format(Locale.US, temp)};$quelle$f\n")
     }
 
     @Synchronized
-    fun temperaturen(ctx: Context, seit: Long = 0L): List<Triple<Long, Float, String>> {
+    fun temperaturen(ctx: Context, seit: Long = 0L): List<Wert> {
         val f = tempDatei(ctx)
         if (!f.exists()) return emptyList()
         return f.readLines().mapNotNull { z ->
             val t = z.split(";")
-            if (t.size < 2) null else runCatching { Triple(t[0].toLong(), t[1].toFloat(), t.getOrElse(2) { "akku" }) }.getOrNull()
-        }.filter { it.first > seit }
+            if (t.size < 2) null else runCatching {
+                Wert(t[0].toLong(), t[1].toFloat(), t.getOrElse(2) { "akku" }, t.getOrNull(3)?.toFloatOrNull())
+            }.getOrNull()
+        }.filter { it.zeit > seit }
     }
 
-    fun letzteTemperatur(ctx: Context) = temperaturen(ctx).lastOrNull()
+    fun letzteTemperatur(ctx: Context) = temperaturen(ctx).lastOrNull { it.quelle == "akku" }
+    fun letzterRaumwert(ctx: Context) = temperaturen(ctx).lastOrNull { it.quelle == "govee" }
 }

@@ -35,6 +35,8 @@ class TempDiagramm(ctx: Context) : View(ctx) {
     private var tage = 7
     private val d = resources.displayMetrics.density
     private val linie = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.2f * d; color = Color.rgb(255, 152, 0) }
+    private val feuchteLinie = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * d; color = Color.rgb(79, 195, 247) }
+    private val feuchteText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(79, 195, 247); textSize = 10f * d; textAlign = Paint.Align.RIGHT }
     private val raster = Paint().apply { color = Color.argb(45, 255, 255, 255); strokeWidth = 1f }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(170, 255, 255, 255); textSize = 10f * d }
     private val tagFmt = SimpleDateFormat("EE dd.", Locale.GERMANY)
@@ -42,9 +44,12 @@ class TempDiagramm(ctx: Context) : View(ctx) {
     fun zeige(w: List<Growroom.Messwert>, t: Int) { werte = w; tage = t; invalidate() }
 
     override fun onDraw(c: Canvas) {
-        val l = 30 * d; val r = width - 6 * d; val o = 8 * d; val u = height - 18 * d
         val ende = System.currentTimeMillis(); val start = ende - tage * 86_400_000L
-        val sicht = werte.filter { it.zeit >= start }
+        // gibt es Raumwerte (Govee), wird nur deren Temperatur gezeigt – plus Luftfeuchte
+        val raum = werte.filter { it.zeit >= start && it.quelle == "govee" }
+        val sicht = raum.ifEmpty { werte.filter { it.zeit >= start } }
+        val mitFeuchte = raum.any { it.feuchte != null }
+        val l = 30 * d; val r = width - (if (mitFeuchte) 30 else 6) * d; val o = 8 * d; val u = height - 18 * d
         if (sicht.isEmpty()) { c.drawText("Noch keine Temperaturen", l + 8 * d, (o + u) / 2, text); return }
         var min = sicht.minOf { it.temp }.toInt() - 1f; var max = sicht.maxOf { it.temp }.toInt() + 2f
         if (max - min < 6) { val m = (max + min) / 2; min = m - 3; max = m + 3 }
@@ -68,6 +73,18 @@ class TempDiagramm(ctx: Context) : View(ctx) {
             vor = m
         }
         c.drawPath(p, linie)
+        if (mitFeuchte) {
+            // Luftfeuchte 0–100 % auf der rechten Achse
+            fun yf(v: Float) = u - (u - o) * v / 100f
+            for (g2 in listOf(20, 40, 60, 80)) c.drawText("$g2%", width - 2 * d, yf(g2.toFloat()) + 4 * d, feuchteText)
+            val pf = Path(); var vf: Growroom.Messwert? = null
+            for (m in raum) {
+                val f = m.feuchte ?: continue
+                if (vf == null || m.zeit - vf.zeit > 2 * 3_600_000L) pf.moveTo(x(m.zeit), yf(f)) else pf.lineTo(x(m.zeit), yf(f))
+                vf = m
+            }
+            c.drawPath(pf, feuchteLinie)
+        }
     }
 }
 
@@ -120,7 +137,8 @@ class UeberwachungActivity : AppCompatActivity() {
         diagramm = TempDiagramm(this)
         inhalt.addView(diagramm, LinearLayout.LayoutParams(MATCH_PARENT, (170 * d).toInt()))
         inhalt.addView(TextView(this).apply {
-            this.text = "Gemessen wird vorerst die Akkutemperatur des Überwachungs-Handys – sie liegt am Ladekabel meist einige Grad über der Raumtemperatur."
+            this.text = "Orange = Temperatur, blau = Luftfeuchte (Govee-Thermometer, auf dem Mini-Handy unter „Govee-Thermometer suchen“ wählen). " +
+                "Ohne Thermometer wird die Akkutemperatur des Mini-Handys gezeigt – sie liegt meist einige Grad über der Raumtemperatur."
             textSize = 11f; setTextColor(text2); setPadding(0, pad / 3, 0, pad)
         })
 
@@ -143,13 +161,24 @@ class UeberwachungActivity : AppCompatActivity() {
 
     private fun zeige() {
         val temps = Growroom.temperaturen(this)
-        val letzte = temps.lastOrNull()
+        val raum = temps.filter { it.quelle == "govee" }
+        val basis = raum.ifEmpty { temps }
+        val letzte = basis.lastOrNull()
         val heute = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0) }.timeInMillis
-        val tagesWerte = temps.filter { it.zeit >= heute }
+        val tagesWerte = basis.filter { it.zeit >= heute }
         tempText.text = buildString {
             append("🌡 " + (letzte?.let { "%.1f °C".format(it.temp) } ?: "–"))
-            letzte?.let { append("  (${fmt.format(Date(it.zeit))})") }
-            if (tagesWerte.isNotEmpty()) append("\nHeute: min %.1f °C · max %.1f °C".format(tagesWerte.minOf { it.temp }, tagesWerte.maxOf { it.temp }))
+            letzte?.feuchte?.let { f ->
+                append("   💧 %.0f %%".format(f))
+                append("   VPD %.2f kPa".format(Growroom.vpd(letzte.temp, f)))
+            }
+            if (raum.isEmpty() && letzte != null) append("  (Akku)")
+            letzte?.let { append("\n${fmt.format(Date(it.zeit))}") }
+            if (tagesWerte.isNotEmpty()) {
+                append("\nHeute: %.1f–%.1f °C".format(tagesWerte.minOf { it.temp }, tagesWerte.maxOf { it.temp }))
+                val fw = tagesWerte.mapNotNull { it.feuchte }
+                if (fw.isNotEmpty()) append(" · %.0f–%.0f %%".format(fw.min(), fw.max()))
+            }
         }
         diagramm.zeige(temps, tage)
 

@@ -38,6 +38,7 @@ class UeberwachungsDienst : Service() {
         /** zuletzt gemeldeter Zustand für die Bedienoberfläche */
         @Volatile var zustand: String = "gestoppt"
         @Volatile var laeuft = false
+        @Volatile var raumZustand: String = "–"
 
         fun starte(ctx: Context) = ContextCompat.startForegroundService(ctx, Intent(ctx, UeberwachungsDienst::class.java))
         fun stoppe(ctx: Context) = ctx.stopService(Intent(ctx, UeberwachungsDienst::class.java))
@@ -65,8 +66,11 @@ class UeberwachungsDienst : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(KANAL, "Überwachung", NotificationManager.IMPORTANCE_LOW))
         val notiz = notiz("Startet …")
-        if (Build.VERSION.SDK_INT >= 30) startForeground(NOTIZ_ID, notiz, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
-        else startForeground(NOTIZ_ID, notiz)
+        if (Build.VERSION.SDK_INT >= 30) {
+            var typ = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            if (Govee.rechteFehlen(this).isEmpty()) typ = typ or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            startForeground(NOTIZ_ID, notiz, typ)
+        } else startForeground(NOTIZ_ID, notiz)
 
         wach = (getSystemService(Context.POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TrichomMini:dienst").apply { setReferenceCounted(false); acquire() }
@@ -120,6 +124,15 @@ class UeberwachungsDienst : Service() {
             if (jetzt - letzteTemp >= intervall) {
                 letzteTemp = jetzt
                 MiniSpeicher.akkuTemperatur(this@UeberwachungsDienst)?.let { MiniSpeicher.merkeTemperatur(this@UeberwachungsDienst, jetzt, it) }
+                // Raumthermometer (Govee) per Bluetooth
+                Govee.messe(this@UeberwachungsDienst) { m ->
+                    raumZustand = when {
+                        m != null -> { MiniSpeicher.merkeTemperatur(this@UeberwachungsDienst, jetzt, m.temp, "govee", m.feuchte); "${m.name} empfangen" }
+                        Govee.rechteFehlen(this@UeberwachungsDienst).isNotEmpty() -> "Bluetooth-Berechtigung fehlt"
+                        !Govee.bluetoothAn(this@UeberwachungsDienst) -> "Bluetooth ist aus"
+                        else -> "kein Thermometer empfangen"
+                    }
+                }
             }
             // Fotozeit erreicht? (innerhalb von 10 Minuten nachholen, falls verpasst)
             val heute = minutenFmt.format(Date(jetzt)).substring(0, 10)
@@ -156,7 +169,9 @@ class UeberwachungsDienst : Service() {
     }
 
     private fun aktualisiereNotiz() {
-        val t = MiniSpeicher.letzteTemperatur(this)?.second?.let { "%.1f °C".format(it) } ?: "–"
+        val r = MiniSpeicher.letzterRaumwert(this)
+        val t = if (r != null) "%.1f °C · %.0f %%".format(r.temp, r.feuchte ?: 0f)
+            else MiniSpeicher.letzteTemperatur(this)?.temp?.let { "Akku %.1f °C".format(it) } ?: "–"
         val text = "$t · nächstes Foto ${naechsteFotozeit()} · ${MiniNetz.adresse(this)}"
         if (!fotoLaeuft && zustand.startsWith("gestoppt")) zustand = "läuft"
         getSystemService(NotificationManager::class.java).notify(NOTIZ_ID, notiz(text))
@@ -181,7 +196,11 @@ class UeberwachungsDienst : Service() {
         put("zeit", System.currentTimeMillis())
         put("fotozeiten", JSONArray(MiniEinstellungen.fotozeiten(this@UeberwachungsDienst)))
         put("intervall", MiniEinstellungen.tempIntervall(this@UeberwachungsDienst))
-        MiniSpeicher.letzteTemperatur(this@UeberwachungsDienst)?.let { put("temperatur", it.second.toDouble()); put("temperaturZeit", it.first) }
+        MiniSpeicher.letzteTemperatur(this@UeberwachungsDienst)?.let { put("temperatur", it.temp.toDouble()); put("temperaturZeit", it.zeit) }
+        MiniSpeicher.letzterRaumwert(this@UeberwachungsDienst)?.let {
+            put("raumTemperatur", it.temp.toDouble()); put("feuchte", (it.feuchte ?: 0f).toDouble()); put("raumZeit", it.zeit)
+        }
+        put("sensorZustand", raumZustand)
         put("akku", MiniSpeicher.akkuProzent(this@UeberwachungsDienst))
         put("laedt", MiniSpeicher.laedt(this@UeberwachungsDienst))
         put("fotos", MiniSpeicher.fotos(this@UeberwachungsDienst).size)

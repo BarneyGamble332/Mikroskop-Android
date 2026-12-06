@@ -104,3 +104,7 @@ Vergrößerung, gleiches neutralweißes Licht, Blütenkelche statt Blätter mess
 
 ## Technik
 Kotlin, Android 8+ · eigener Treiber für „Geek szitman supercamera“-Mikroskope (Anesok u. a., nach [hbens/geek-szitman-supercamera](https://github.com/hbens/geek-szitman-supercamera), CC0) · [UVCAndroid](https://github.com/shiyinghan/UVCAndroid) für USB-Kameras · OpenCV 4.10.
+
+**Raumthermometer (Govee)**: TrichomScope Mini liest ein Govee-Thermo-Hygrometer (z. B. H5075) passiv per Bluetooth
+im Temperatur-Intervall mit (ohne Kopplung/Govee-Konto). Auf dem Mini „🌡 Govee-Thermometer suchen / wählen“;
+Standort und Bluetooth müssen eingeschaltet sein. Die Hauptapp zeigt Temperatur, Luftfeuchte und VPD samt Verlauf.
