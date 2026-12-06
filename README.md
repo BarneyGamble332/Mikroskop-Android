@@ -61,9 +61,10 @@ Balken antippen öffnet das Pflanzenmenü (dort auch das Kürzel änderbar), lan
 
 **🧠 Korrigieren & Lernen**: Im Ergebnisbild (auch bei Papier-Proben) einen Kreis antippen schaltet die Einstufung
 weiter: klar → milchig → bernstein → kein Kopf (grau, zählt nicht). **Neben** einen Kreis tippen trägt einen
-übersehenen Kopf nach (wird gemessen und eingestuft; weiteres Antippen korrigiert ihn). **Lange drücken** wählt
-einen Kreis aus (gelb): im Kreis ziehen = verschieben, am gelben Punkt ziehen = Durchmesser; die Farbe wird an der
-neuen Stelle neu gemessen, die Einstufung bleibt. Beim Speichern merkt sich die App die korrigierten
+übersehenen Kopf nach (wird gemessen und eingestuft; weiteres Antippen korrigiert ihn). Knopf **„✥ Kreise bearbeiten“**
+unter dem Bild: Kreis antippen = auswählen (gelb), im Kreis ziehen = verschieben, am gelben Punkt ziehen = Durchmesser,
+freie Stelle = abwählen bzw. neuen Kopf setzen; „✓ Fertig“ beendet den Modus. Die Farbe wird an der neuen Stelle neu
+gemessen, die Einstufung bleibt. Zoom und Ausschnitt bleiben beim Bearbeiten erhalten. Beim Speichern merkt sich die App die korrigierten
 Köpfe als Beispiele. Ab je 5 klaren und milchigen Beispielen stuft sie nach deinen Beispielen ein (k-nächste
 Nachbarn auf den Farbmerkmalen); Bernstein ab 5 Beispielen, vorher per Regel. ⚙ zeigt den Stand, Löschen möglich.
 

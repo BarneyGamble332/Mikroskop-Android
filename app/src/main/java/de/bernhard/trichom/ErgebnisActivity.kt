@@ -56,6 +56,7 @@ class ErgebnisActivity : AppCompatActivity() {
     private var parameterStand: Parameter? = null
     /** Antippen/Nachtragen/Verschieben im Bild; korrigierte Köpfe werden beim Speichern Lernbeispiele */
     private var steuerung: KorrekturSteuerung? = null
+    private lateinit var leisteBox: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,6 +78,8 @@ class ErgebnisActivity : AppCompatActivity() {
             setPadding(0, (10 * d).toInt(), 0, (10 * d).toInt())
         }
         wurzel.addView(bildAnsicht, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        leisteBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        wurzel.addView(leisteBox)
         wurzel.addView(laden, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { gravity = Gravity.CENTER })
         wurzel.addView(werte)
 
@@ -149,6 +152,8 @@ class ErgebnisActivity : AppCompatActivity() {
             markiert = Zeichnen.markiert(q, neu)
             werte.text = beschreibe(neu)
         }
+        leisteBox.removeAllViews()
+        steuerung?.let { leisteBox.addView(it.leiste(this)) }
         if (kalibrieren) steuerung?.loese() else bildAnsicht.setzeBild(markiert)
         werte.text = beschreibe(e)
     }
@@ -202,7 +207,7 @@ class ErgebnisActivity : AppCompatActivity() {
         append("klar %.0f %%   ·   milchig %.0f %%   ·   bernstein %.0f %%".format(
             e.prozent(Klasse.KLAR), e.prozent(Klasse.MILCHIG), e.prozent(Klasse.BERNSTEIN)))
         if (e.n < 30) append("\n⚠ Wenige Köpfe – für eine verlässliche Aussage mehrere Stellen messen.")
-        append("\n" + KorrekturSteuerung.HILFE + (steuerung?.zusammenfassung() ?: ""))
+        steuerung?.zusammenfassung()?.takeIf { it.isNotEmpty() }?.let { append("\nÄnderungen: " + it.removePrefix(" · ")) }
     }
 
     private fun speichern() {

@@ -137,11 +137,11 @@ object Korrektur {
 }
 
 /**
- * Bedienung im Ergebnisbild (Ergebnisansicht und Papier-Proben):
- * - Kreis antippen: klar → milchig → bernstein → kein Kopf
- * - daneben tippen: Kopf nachtragen (wird gleich ausgewählt)
- * - lange drücken: Kreis auswählen → im Kreis ziehen = verschieben, am gelben Punkt ziehen = Größe
- * - mit Auswahl daneben tippen: Auswahl aufheben
+ * Bedienung im Ergebnisbild (Ergebnisansicht, Nachbearbeiten, Papier-Proben):
+ * Normalmodus:     Kreis antippen = klar → milchig → bernstein → kein Kopf; daneben tippen = Kopf nachtragen
+ * Bearbeiten-Modus (Knopf "✥ Kreise bearbeiten"): Kreis antippen = auswählen; im Kreis ziehen = verschieben,
+ *                  am gelben Punkt ziehen = Größe; freie Stelle antippen = Auswahl aufheben bzw. ohne Auswahl
+ *                  neuen Kopf setzen (gleich ausgewählt). "✓ Fertig" beendet den Modus.
  */
 class KorrekturSteuerung(
     private val bild: ZoomBild,
@@ -154,13 +154,17 @@ class KorrekturSteuerung(
     val nachgetragen = HashSet<Int>()
     val verschoben = HashSet<Int>()
     private var gewaehlt: Int? = null
+    var bearbeiten = false
+        private set
+    private var knopf: android.widget.Button? = null
+    private var hinweis: android.widget.TextView? = null
 
     init { binde() }
 
     /** (wieder) mit dem Bild verbinden, z. B. nach dem Maßstab-Festlegen */
     fun binde() {
         bild.beiTipp = { x, y -> tipp(x, y) }
-        bild.beiLangTipp = { x, y -> waehle(Korrektur.naechster(e, x, y)) }
+        bild.beiLangTipp = null
         bild.beiAuswahlGeaendert = { x, y, r -> verschiebe(x, y, r) }
     }
 
@@ -169,18 +173,65 @@ class KorrekturSteuerung(
         gewaehlt = null
     }
 
+    /** Leiste unter dem Bild: Modus-Knopf + kurzer Hinweis */
+    fun leiste(ctx: android.content.Context): android.view.View {
+        val d = ctx.resources.displayMetrics.density
+        val zeile = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, (4 * d).toInt(), 0, 0)
+        }
+        knopf = android.widget.Button(ctx).apply { setOnClickListener { setzeModus(!bearbeiten) } }
+        hinweis = android.widget.TextView(ctx).apply {
+            textSize = 12f; setTextColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.text2))
+            setPadding((8 * d).toInt(), 0, 0, 0); maxLines = 3
+        }
+        zeile.addView(knopf, android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+        zeile.addView(hinweis, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        zeigeModus()
+        return zeile
+    }
+
+    fun setzeModus(an: Boolean) {
+        bearbeiten = an
+        if (!an) waehle(null)
+        zeigeModus()
+    }
+
+    private fun zeigeModus() {
+        knopf?.text = if (bearbeiten) "✓ Fertig" else "✥ Kreise bearbeiten"
+        knopf?.backgroundTintList = if (bearbeiten) android.content.res.ColorStateList.valueOf(0xFFFFEB3B.toInt()) else null
+        knopf?.setTextColor(if (bearbeiten) 0xFF0F1410.toInt() else 0xFFE8F0E4.toInt())
+        hinweis?.text = if (bearbeiten)
+            (if (gewaehlt != null) "Im Kreis ziehen = verschieben · gelber Punkt = Größe · freie Stelle = abwählen"
+             else "Kreis antippen = auswählen · freie Stelle = neuen Kopf setzen")
+        else "Kreis antippen = klar → milchig → bernstein → kein Kopf · daneben = Kopf nachtragen"
+    }
+
     private fun tipp(x: Float, y: Float) {
         val i = Korrektur.naechster(e, x, y)
-        if (gewaehlt != null && i != gewaehlt) { waehle(null); return }
+        if (bearbeiten) {
+            when {
+                gewaehlt != null && i == gewaehlt -> {}            // auf den gewählten Kreis: nichts
+                gewaehlt != null && i == null -> waehle(null)       // freie Stelle: abwählen
+                i != null -> waehle(i)                              // anderen Kreis wählen
+                else -> {                                           // freie Stelle ohne Auswahl: neuer Kopf
+                    val (neu, idx) = Korrektur.tippe(e, x, y, quelle, p) ?: return
+                    e = neu; nachgetragen.add(idx); waehle(idx); zeichne()
+                }
+            }
+            return
+        }
         val (neu, idx) = Korrektur.tippe(e, x, y, quelle, p) ?: return
         e = neu
-        if (i != null) korrigiert.add(idx) else { nachgetragen.add(idx); waehle(idx) }
+        if (i != null) korrigiert.add(idx) else nachgetragen.add(idx)
         zeichne()
     }
 
     private fun waehle(i: Int?) {
         gewaehlt = i
         bild.auswahl = i?.let { val k = e.koepfe[it]; floatArrayOf(k.x, k.y, k.r) }
+        zeigeModus()
     }
 
     private fun verschiebe(x: Float, y: Float, r: Float) {
@@ -212,10 +263,5 @@ class KorrekturSteuerung(
             verschoben.size.takeIf { it > 0 }?.let { "$it angepasst" },
         )
         return if (teile.isEmpty()) "" else " · " + teile.joinToString(", ")
-    }
-
-    companion object {
-        const val HILFE = "👆 Kreis antippen = Einstufung (klar → milchig → bernstein → kein Kopf) · daneben tippen = Kopf nachtragen · " +
-            "lange drücken = auswählen, dann im Kreis ziehen = verschieben, am gelben Punkt ziehen = Größe"
     }
 }

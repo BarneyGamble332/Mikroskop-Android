@@ -109,7 +109,17 @@ class ZoomBild @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nu
         einpassen(); invalidate()
     }
 
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { einpassen() }
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        // Größe der Ansicht ändert sich (z. B. Text darunter wird länger): Zoom und Ausschnitt behalten
+        if (bild == null || ow == 0 || oh == 0 || zoom <= 1.01f) { einpassen(); return }
+        val inv = Matrix(); m.invert(inv)
+        val mitte = floatArrayOf(ow / 2f, oh / 2f); inv.mapPoints(mitte)
+        val z = zoom
+        einpassen(); zoom = 1f
+        val p = floatArrayOf(mitte[0], mitte[1]); m.mapPoints(p)
+        m.postTranslate(w / 2f - p[0], h / 2f - p[1])
+        zoomeUm(z, w / 2f, h / 2f)
+    }
 
     private fun einpassen() {
         val b = bild ?: return

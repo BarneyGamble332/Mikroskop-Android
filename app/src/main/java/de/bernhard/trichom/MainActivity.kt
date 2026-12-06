@@ -852,11 +852,12 @@ class MainActivity : AppCompatActivity() {
                     e.prozent(Klasse.KLAR), e.prozent(Klasse.MILCHIG), e.prozent(Klasse.BERNSTEIN)))
                 if (dichte != null) append("\n%.0f Köpfe/mm²".format(dichte))
                 if (e.n < 10) append("\n⚠ Sehr wenige Köpfe – Schärfe/Ausschnitt prüfen")
-                append("\n" + KorrekturSteuerung.HILFE + (steuerung?.zusammenfassung() ?: ""))
+                steuerung?.zusammenfassung()?.takeIf { it.isNotEmpty() }?.let { append("\nÄnderungen: " + it.removePrefix(" · ")) }
             }
         }
         val par = Einstellungen.lade(this).copy(schaerfeFilter = false)
         steuerung = KorrekturSteuerung(bildV, bmp, par, e) { neu -> e = neu; zeigeText() }
+        box.addView(steuerung!!.leiste(this), 1)
         zeigeText()
         AlertDialog.Builder(this).setTitle("Probe ${papierListe.size + 1}/$papierZiel · 🌿 $papierPflanze")
             .setView(box)
