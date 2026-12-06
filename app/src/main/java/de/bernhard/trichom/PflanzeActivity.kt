@@ -74,11 +74,17 @@ object NeuePflanze {
             DatePickerDialog(a, { _, j, m, t -> start = LocalDate.of(j, m + 1, t); zeigeDatum() },
                 start.year, start.monthValue - 1, start.dayOfMonth).show()
         }
-        box.addView(feld); box.addView(datum)
+        val beschreibung = EditText(a).apply {
+            hint = "Allgemeine Notiz (optional): Züchter, Samen oder Steckling, Herkunft …"
+            minLines = 2; maxLines = 5; gravity = android.view.Gravity.TOP
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        box.addView(feld); box.addView(datum); box.addView(beschreibung)
         AlertDialog.Builder(a).setTitle("🌿 Neue Pflanze").setView(box)
             .setPositiveButton("Anlegen") { _, _ ->
                 val n = feld.text.toString().trim()
-                if (!Pflanzen.neu(a, n, start)) {
+                if (!Pflanzen.neu(a, n, start, beschreibung.text.toString().trim())) {
                     Toast.makeText(a, "Name leer oder schon vorhanden", Toast.LENGTH_SHORT).show()
                 } else {
                     a.startActivity(Intent(a, PflanzeActivity::class.java).putExtra(PflanzeActivity.PFLANZE, n))
@@ -119,6 +125,26 @@ class PflanzeActivity : AppCompatActivity() {
         inhalt.addView(TextView(this).apply {
             this.text = heute?.let { (ph, t) -> "Heute: ${phasenWoche(ph, t)} – ${ph.anzeige}, Woche ${(t - 1) / 7 + 1} (Tag $t)" } ?: "Noch nicht gestartet"
             textSize = 16f; setTextColor(heute?.first?.farbe ?: text2); setPadding(0, pad / 4, 0, pad / 2)
+        })
+
+        // ---- allgemeine Notiz (Züchter, Samen/Steckling …)
+        inhalt.addView(TextView(this).apply {
+            this.text = if (p.beschreibung.isNotBlank()) "📋 ${p.beschreibung}   ✎" else "📋 Allgemeine Notiz hinzufügen (Züchter, Samen oder Steckling …)  ✎"
+            textSize = 15f; setTextColor(if (p.beschreibung.isNotBlank()) text else text2)
+            setPadding(0, pad / 4, 0, pad / 2)
+            setOnClickListener {
+                val feld = EditText(this@PflanzeActivity).apply {
+                    setText(p.beschreibung); minLines = 3; maxLines = 8; gravity = android.view.Gravity.TOP
+                    hint = "Züchter, Samen oder Steckling, Herkunft …"
+                    inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                        android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                }
+                AlertDialog.Builder(this@PflanzeActivity).setTitle("Allgemeine Notiz · ${p.name}").setView(feld)
+                    .setPositiveButton("Speichern") { _, _ ->
+                        Pflanzen.aendere(this@PflanzeActivity, p.copy(beschreibung = feld.text.toString().trim())); aufbauen()
+                    }
+                    .setNegativeButton("Abbrechen", null).show()
+            }
         })
 
         // ---- Kürzel für den Kalender

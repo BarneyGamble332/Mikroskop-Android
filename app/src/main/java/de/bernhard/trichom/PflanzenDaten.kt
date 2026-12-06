@@ -46,6 +46,8 @@ data class PflanzeInfo(
     val notizen: List<Notiz> = emptyList(),
     /** Kürzel für den Kalender (leer = automatisch) */
     val kuerzel: String = "",
+    /** allgemeine Notiz: Züchter, Samen oder Steckling, Herkunft … */
+    val beschreibung: String = "",
 ) {
     fun beginn(p: Phase) = when (p) {
         Phase.WACHSTUM -> wachstum; Phase.BLUETE -> bluete
@@ -64,6 +66,7 @@ data class PflanzeInfo(
     fun json() = JSONObject().apply {
         put("name", name)
         if (kuerzel.isNotBlank()) put("kuerzel", kuerzel)
+        if (beschreibung.isNotBlank()) put("beschreibung", beschreibung)
         wachstum?.let { put("wachstum", it.toString()) }
         bluete?.let { put("bluete", it.toString()) }
         trocknung?.let { put("trocknung", it.toString()) }
@@ -78,6 +81,7 @@ data class PflanzeInfo(
             o.optJSONArray("notizen")?.let { a -> (0 until a.length()).mapNotNull { runCatching { Notiz.aus(a.getJSONObject(it)) }.getOrNull() } }
                 ?: emptyList(),
             o.optString("kuerzel"),
+            o.optString("beschreibung"),
         )
     }
 }
@@ -124,10 +128,10 @@ object Pflanzen {
 
     fun waehle(ctx: Context, n: String) = Einstellungen.setzePflanze(ctx, n)
 
-    fun neu(ctx: Context, n: String, wachstum: LocalDate = LocalDate.now()): Boolean {
+    fun neu(ctx: Context, n: String, wachstum: LocalDate = LocalDate.now(), beschreibung: String = ""): Boolean {
         val l = infos(ctx)
         if (n.isBlank() || l.any { it.name.equals(n, true) }) return false
-        speichereAlle(ctx, l + PflanzeInfo(n, wachstum = wachstum)); waehle(ctx, n); return true
+        speichereAlle(ctx, l + PflanzeInfo(n, wachstum = wachstum, beschreibung = beschreibung)); waehle(ctx, n); return true
     }
 
     fun umbenennen(ctx: Context, alt: String, neu: String): Boolean {

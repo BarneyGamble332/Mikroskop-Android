@@ -20,7 +20,7 @@ Messen, Papier-Messung, Auto-Serie) · **📊 Auswertung** (Verlauf, Diagramm, C
 6. **📷 Foto**: Foto mit der normalen Handykamera, wird der gewählten Pflanze zugeordnet.
 
 **Pflanzen**: im 📅 Kalender verwalten – Pflanzenzeile unter dem Monat (antippen = Pflanzenmenü mit Phasen,
-Notizen, Kürzel, Umbenennen, Löschen) und „＋ Neue Pflanze“ (Name + Wachstum Tag 1). Im Mikroskop-Bereich wählt die
+Notizen, Kürzel, Umbenennen, Löschen) und „＋ Neue Pflanze“ (Name, Wachstum Tag 1, allgemeine Notiz wie Züchter/Samen/Steckling). Im Mikroskop-Bereich wählt die
 Leiste oben nur die aktive Pflanze (lange drücken = Pflanzenmenü).
 **Ablage**: Alle Bilder liegen unter `Bilder/TrichomScope/<Pflanze>/` (Galerie-Album je Pflanze):
 `<Pflanze>_<Phase>_Messung_…jpg` (ausgewertet), `…_original.jpg` (Mikroskopbild), `<Pflanze>_<Phase>_Foto_…jpg`
