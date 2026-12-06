@@ -17,8 +17,10 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Bilder in öffentlichen Ordnern je Pflanze: Bilder/TrichomScope/<Pflanze>/
- * (in der Galerie als eigenes Album sichtbar).
+ * Bildablage je Pflanze.
+ * Mit "Zugriff auf alle Dateien": Eigene Dateien → Interner Speicher → TrichomScope/<Pflanze>/ (normale Dateien,
+ * Ort = absoluter Pfad). Ohne diese Berechtigung: Bilder/TrichomScope/<Pflanze>/ über MediaStore (Ort = content://).
+ * Alle Funktionen kommen mit beiden Arten von Orten zurecht.
  */
 object Bildablage {
     const val HAUPTORDNER = "TrichomScope"
@@ -28,6 +30,17 @@ object Bildablage {
         pflanze.trim().replace(Regex("[^\\p{L}\\p{N} _.-]"), "_").ifBlank { "Unbenannt" }
 
     fun relativerPfad(pflanze: String) = "${Environment.DIRECTORY_PICTURES}/$HAUPTORDNER/${ordnerName(pflanze)}/"
+
+    /** eigener Ordner im internen Speicher erlaubt? (Berechtigung "Zugriff auf alle Dateien") */
+    fun vollzugriff(): Boolean = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+
+    /** Basisordner im internen Speicher: /storage/emulated/0/TrichomScope */
+    fun basis() = File(Environment.getExternalStorageDirectory(), HAUPTORDNER)
+    private fun ordner(pflanze: String) = File(basis(), ordnerName(pflanze)).apply { mkdirs() }
+
+    /** Anzeige des Ablageorts für Texte */
+    fun ortText(pflanze: String) =
+        if (vollzugriff()) "Eigene Dateien/$HAUPTORDNER/${ordnerName(pflanze)}" else "Bilder/$HAUPTORDNER/${ordnerName(pflanze)}"
 
     fun dateiname(art: String, zeit: Long = System.currentTimeMillis()) = "${art}_${zeitFmt.format(Date(zeit))}.jpg"
 
@@ -42,43 +55,59 @@ object Bildablage {
         return "${name}${phase}_${art}_${zeitFmt.format(Date(zeit))}.jpg"
     }
 
-    /** Legt einen leeren Bildeintrag an (z. B. als Ziel für die Kamera-App). */
-    fun neuerEintrag(ctx: Context, pflanze: String, name: String): Uri? {
+    /** Ziel zum Schreiben: uri (auch für die Kamera-App) und ort (was gespeichert wird) */
+    data class Ziel(val uri: Uri, val ort: String)
+
+    fun neuesZiel(ctx: Context, pflanze: String, name: String): Ziel? {
+        if (vollzugriff()) {
+            val f = File(ordner(pflanze), name)
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.dateien", f)
+            return Ziel(uri, f.absolutePath)
+        }
         return if (Build.VERSION.SDK_INT >= 29) {
             val cv = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, name)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
                 put(MediaStore.Images.Media.RELATIVE_PATH, relativerPfad(pflanze))
             }
-            ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+            ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)?.let { Ziel(it, it.toString()) }
         } else {
             val dir = File(ctx.getExternalFilesDir(Environment.DIRECTORY_PICTURES), ordnerName(pflanze)).apply { mkdirs() }
-            FileProvider.getUriForFile(ctx, "${ctx.packageName}.dateien", File(dir, name))
+            val f = File(dir, name)
+            Ziel(FileProvider.getUriForFile(ctx, "${ctx.packageName}.dateien", f), f.absolutePath)
         }
     }
 
-    fun speichere(ctx: Context, pflanze: String, name: String, bmp: Bitmap, qualitaet: Int = 92): Uri? {
-        val uri = neuerEintrag(ctx, pflanze, name) ?: return null
+    private fun schreibe(ctx: Context, ziel: Ziel, schreiben: (java.io.OutputStream) -> Unit): String? {
         val ok = runCatching {
-            ctx.contentResolver.openOutputStream(uri)!!.use { bmp.compress(Bitmap.CompressFormat.JPEG, qualitaet, it) }
+            if (ziel.ort.startsWith("content:")) ctx.contentResolver.openOutputStream(ziel.uri)!!.use(schreiben)
+            else File(ziel.ort).outputStream().use(schreiben)
         }.isSuccess
-        if (!ok) { loesche(ctx, uri.toString()); return null }
-        return uri
+        if (!ok) { loesche(ctx, ziel.ort); return null }
+        bekanntMachen(ctx, ziel.ort)
+        return ziel.ort
     }
 
-    fun speichereDatei(ctx: Context, pflanze: String, name: String, quelle: File): Uri? {
-        val uri = neuerEintrag(ctx, pflanze, name) ?: return null
-        val ok = runCatching {
-            ctx.contentResolver.openOutputStream(uri)!!.use { aus -> quelle.inputStream().use { it.copyTo(aus) } }
-        }.isSuccess
-        if (!ok) { loesche(ctx, uri.toString()); return null }
-        return uri
+    /** speichert und liefert den Ort (Pfad oder content://) */
+    fun speichere(ctx: Context, pflanze: String, name: String, bmp: Bitmap, qualitaet: Int = 92): String? {
+        val z = neuesZiel(ctx, pflanze, name) ?: return null
+        return schreibe(ctx, z) { bmp.compress(Bitmap.CompressFormat.JPEG, qualitaet, it) }
+    }
+
+    fun speichereDatei(ctx: Context, pflanze: String, name: String, quelle: File): String? {
+        val z = neuesZiel(ctx, pflanze, name) ?: return null
+        return schreibe(ctx, z) { aus -> quelle.inputStream().use { it.copyTo(aus) } }
+    }
+
+    /** neue/geänderte Datei der Galerie bekannt machen */
+    fun bekanntMachen(ctx: Context, ort: String) {
+        if (!ort.startsWith("content:")) runCatching { android.media.MediaScannerConnection.scanFile(ctx, arrayOf(ort), arrayOf("image/jpeg"), null) }
     }
 
     /** vorhandenes Bild (eigener Eintrag oder Datei) mit neuem Inhalt überschreiben */
     fun ueberschreibe(ctx: Context, ort: String, bmp: Bitmap, qualitaet: Int = 90): Boolean = runCatching {
         if (ort.startsWith("content:")) ctx.contentResolver.openOutputStream(Uri.parse(ort), "wt")!!.use { bmp.compress(Bitmap.CompressFormat.JPEG, qualitaet, it) }
-        else File(ort).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, qualitaet, it) }
+        else { File(ort).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, qualitaet, it) }; bekanntMachen(ctx, ort) }
         true
     }.getOrDefault(false)
 
@@ -86,17 +115,48 @@ object Bildablage {
         if (ort.isBlank()) return
         runCatching {
             if (ort.startsWith("content:")) ctx.contentResolver.delete(Uri.parse(ort), null, null)
-            else File(ort).delete()
+            else { File(ort).delete(); bekanntMachen(ctx, ort) }
         }
     }
 
-    /** Verschiebt ein Bild in den Ordner einer anderen Pflanze (nur eigene Einträge, ab Android 10). */
-    fun verschiebe(ctx: Context, ort: String, pflanze: String) {
-        if (!ort.startsWith("content:") || Build.VERSION.SDK_INT < 29) return
-        runCatching {
-            val cv = ContentValues().apply { put(MediaStore.Images.Media.RELATIVE_PATH, relativerPfad(pflanze)) }
-            ctx.contentResolver.update(Uri.parse(ort), cv, null, null)
+    /** Bild in den Ordner einer anderen Pflanze verschieben; liefert den neuen Ort */
+    fun verschiebe(ctx: Context, ort: String, pflanze: String): String {
+        if (ort.isBlank()) return ort
+        if (ort.startsWith("content:")) {
+            if (Build.VERSION.SDK_INT >= 29) runCatching {
+                val cv = ContentValues().apply { put(MediaStore.Images.Media.RELATIVE_PATH, relativerPfad(pflanze)) }
+                ctx.contentResolver.update(Uri.parse(ort), cv, null, null)
+            }
+            return ort
         }
+        val alt = File(ort)
+        if (!alt.exists() || !alt.absolutePath.startsWith(basis().absolutePath)) return ort
+        val neu = File(ordner(pflanze), alt.name)
+        if (neu.absolutePath == alt.absolutePath) return ort
+        val ok = alt.renameTo(neu) || runCatching { alt.copyTo(neu, overwrite = true); alt.delete() }.isSuccess
+        if (!ok) return ort
+        bekanntMachen(ctx, alt.absolutePath); bekanntMachen(ctx, neu.absolutePath)
+        return neu.absolutePath
+    }
+
+    /** Bild aus der Galerie-Ablage (content://) in den eigenen Ordner umziehen; liefert den neuen Ort */
+    fun umziehen(ctx: Context, ort: String, pflanze: String): String {
+        if (!ort.startsWith("content:") || !vollzugriff()) return ort
+        val uri = Uri.parse(ort)
+        val name = runCatching {
+            ctx.contentResolver.query(uri, arrayOf(MediaStore.Images.Media.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull() ?: "Bild_${System.currentTimeMillis()}.jpg"
+        var ziel = File(ordner(pflanze), name)
+        if (ziel.exists()) ziel = File(ordner(pflanze), name.removeSuffix(".jpg") + "_" + System.currentTimeMillis() % 10000 + ".jpg")
+        val ok = runCatching {
+            ctx.contentResolver.openInputStream(uri)!!.use { ein -> ziel.outputStream().use { ein.copyTo(it) } }
+        }.isSuccess
+        if (!ok) return ort
+        bekanntMachen(ctx, ziel.absolutePath)
+        runCatching { ctx.contentResolver.delete(uri, null, null) }
+        return ziel.absolutePath
     }
 
     fun lade(ctx: Context, ort: String, maxKante: Int = 2400): Bitmap? = runCatching {

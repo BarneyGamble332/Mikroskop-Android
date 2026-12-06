@@ -72,6 +72,44 @@ object MessungBearbeiten {
     }
 
     /**
+     * Entfernt Bild i aus einer Messung (Bilddateien und Erkennung werden gelöscht) und rechnet die Gesamtwerte
+     * aus den übrigen Bildern neu. Ist es das letzte Bild, wird die ganze Messung gelöscht (Rückgabe null).
+     */
+    fun entferneBild(ctx: Context, id: Long, i: Int): Messung? {
+        val m = Messungen.alle(ctx).firstOrNull { it.id == id } ?: return null
+        val paare = m.bildPaare()
+        if (paare.size <= 1) { Messungen.loesche(ctx, id); return null }
+        val (mk, orig) = paare[i]
+        Bildablage.loesche(ctx, mk); Bildablage.loesche(ctx, orig)
+        m.ergebnisse.getOrNull(i)?.let { ErgebnisDatei.loesche(it) }
+        val restPaare = paare.filterIndexed { j, _ -> j != i }
+        val restErg = paare.indices.filter { it != i }.map { j -> m.ergebnisse.getOrNull(j) ?: "" }
+        // fehlende Erkennungen nachholen, damit die Summen stimmen
+        val pfade = restErg.mapIndexed { j, p ->
+            p.ifBlank { ErgebnisDatei.pfad(ctx, id, 100 + j) }.also { pf ->
+                if (ErgebnisDatei.lade(pf) == null) {
+                    val q = restPaare[j].second.ifBlank { restPaare[j].first }
+                    Bildablage.lade(ctx, q)?.let { b -> ergebnis(ctx, m, -1, b)?.let { ErgebnisDatei.speichere(pf, it) } }
+                }
+            }
+        }
+        val alle = pfade.mapNotNull { ErgebnisDatei.lade(it) }
+        val n = alle.sumOf { it.n }
+        var flaeche = 0f; var ohne = alle.isEmpty()
+        for (x in alle) { val f = Massstab.flaeche(x, Massstab.wirksam(ctx, x).mmBreite); if (f == null) ohne = true else flaeche += f }
+        val neu = m.copy(
+            bild = restPaare[0].first, original = restPaare[0].second,
+            weitere = restPaare.drop(1).flatMap { listOf(it.first, it.second) },
+            ergebnisse = pfade,
+            n = n, klar = alle.sumOf { it.anzahl(Klasse.KLAR) }, milchig = alle.sumOf { it.anzahl(Klasse.MILCHIG) },
+            bernstein = alle.sumOf { it.anzahl(Klasse.BERNSTEIN) },
+            dichte = if (!ohne && flaeche > 0f) n / flaeche else -1f, flaecheMm2 = if (!ohne) flaeche else -1f,
+        )
+        Messungen.aendere(ctx, neu)
+        return neu
+    }
+
+    /**
      * Speichert die bearbeitete Erkennung von Bild i, erneuert das markierte Bild und
      * rechnet die Gesamtwerte der Messung aus allen Bildern neu. Läuft im Hintergrund.
      */

@@ -18,6 +18,7 @@ import kotlin.concurrent.thread
  *   /foto/NAME, /vorschau/NAME   JPEG
  *   /temperaturen?seit=MS    [[zeit, temp, quelle], …]
  *   /jetztfoto               sofort ein Foto aufnehmen
+ *   /loeschen/NAME           Foto (und Vorschau) löschen
  */
 class Server(
     private val port: Int,
@@ -27,6 +28,7 @@ class Server(
     private val temperaturen: (Long) -> List<Triple<Long, Float, String>>,
     private val jetztFoto: () -> Unit,
     private val zeitVon: (String) -> Long,
+    private val loeschen: (String) -> Boolean,
 ) {
     @Volatile private var laeuft = false
     private var socket: ServerSocket? = null
@@ -81,6 +83,11 @@ class Server(
                 json(aus, a.toString())
             }
             pfad == "/jetztfoto" -> { jetztFoto(); json(aus, "{\"ok\":true}") }
+            pfad.startsWith("/loeschen/") -> {
+                val name = pfad.removePrefix("/loeschen/")
+                val ok = !name.contains("/") && !name.contains("..") && loeschen(name)
+                json(aus, "{\"ok\":$ok}")
+            }
             else -> antworte(aus, 404, "text/plain", "unbekannt".toByteArray())
         }
     }

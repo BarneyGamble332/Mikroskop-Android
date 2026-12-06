@@ -236,7 +236,7 @@ class ErgebnisActivity : AppCompatActivity() {
             kopfUm = if (wirk.geschaetzt) -1f else Massstab.kopfUm(e, mmB) ?: -1f,
             ergebnisse = listOf(ErgebnisDatei.pfad(this, id, 0).also { ErgebnisDatei.speichere(it, e) }),
         ))
-        Toast.makeText(this, "Gespeichert in Bilder/${Bildablage.HAUPTORDNER}/${Bildablage.ordnerName(pflanze)}", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Gespeichert in ${Bildablage.ortText(pflanze)}", Toast.LENGTH_LONG).show()
         finish()
     }
 

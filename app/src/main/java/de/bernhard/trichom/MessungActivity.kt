@@ -56,7 +56,7 @@ class MessungActivity : AppCompatActivity() {
                 append("${m.n} Köpfe · klar %.0f %% · milchig %.0f %% · bernstein %.0f %%".format(
                     m.prozent(m.klar), m.prozent(m.milchig), m.prozent(m.bernstein)))
                 if (m.dichte >= 0) append("\n%.0f Köpfe/mm²".format(m.dichte))
-                append("\n\nBild antippen = nachbearbeiten (korrigieren, Köpfe nachtragen). Die Gesamtwerte werden danach neu berechnet.")
+                append("\n\nBild antippen = nachbearbeiten · lange drücken = Bild löschen. Die Gesamtwerte werden danach neu berechnet.")
             }
             textSize = 14f; setTextColor(text); setPadding(0, pad / 2, 0, pad)
         })
@@ -73,6 +73,7 @@ class MessungActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL; setPadding((4 * d).toInt(), (4 * d).toInt(), (4 * d).toInt(), (8 * d).toInt())
                 isClickable = true
                 setOnClickListener { oeffne(m, i) }
+                setOnLongClickListener { bildLoeschen(m, i); true }
             }
             val bild = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF000000.toInt()) }
             zelle.addView(bild, LinearLayout.LayoutParams(MATCH_PARENT, (130 * d).toInt()))
@@ -92,7 +93,31 @@ class MessungActivity : AppCompatActivity() {
         }
         if (paare.size % 2 == 1) reihe?.addView(android.view.View(this), LinearLayout.LayoutParams(0, 1, 1f))
 
+        inhalt.addView(android.widget.Button(this).apply {
+            this.text = "🗑 Ganze Messung löschen"
+            setOnClickListener {
+                androidx.appcompat.app.AlertDialog.Builder(this@MessungActivity).setTitle("Messung löschen?")
+                    .setMessage("${paare.size} Bild(er) samt Originalen und Werten werden endgültig gelöscht.")
+                    .setPositiveButton("Löschen") { _, _ -> Messungen.loesche(this@MessungActivity, m.id); finish() }
+                    .setNegativeButton("Abbrechen", null).show()
+            }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad })
+
         setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(inhalt) })
+    }
+
+    private fun bildLoeschen(m: Messung, i: Int) {
+        val letztes = m.bildPaare().size <= 1
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Bild ${i + 1} löschen?")
+            .setMessage(if (letztes) "Es ist das einzige Bild – die ganze Messung wird gelöscht."
+                else "Das Bild (mit Original) wird gelöscht, die Gesamtwerte der Messung werden aus den übrigen Bildern neu berechnet.")
+            .setPositiveButton("Löschen") { _, _ ->
+                thread {
+                    val neu = runCatching { MessungBearbeiten.entferneBild(this, m.id, i) }.getOrNull()
+                    runOnUiThread { if (neu == null) finish() else { vorschauen.evictAll(); aufbauen() } }
+                }
+            }
+            .setNegativeButton("Abbrechen", null).show()
     }
 
     private fun oeffne(m: Messung, i: Int) {

@@ -101,6 +101,35 @@ object Growroom {
         JSONObject().put("name", it.name).put("zeit", it.zeit).put("groesse", it.groesse).put("gespeichert", it.gespeichert)
     }).toString())
 
+    /** Galerie-Bilder (content://) in den eigenen Ordner umziehen */
+    fun umziehen(ctx: Context): Int {
+        var n = 0
+        val ziel = pflanze(ctx).ifBlank { "Growroom" }
+        val neu = fotos(ctx).map { f ->
+            val o = Bildablage.umziehen(ctx, f.gespeichert, ziel)
+            if (o != f.gespeichert) n++
+            f.copy(gespeichert = o)
+        }
+        speichereFotos(ctx, neu)
+        return n
+    }
+
+    fun hatGalerieBilder(ctx: Context) = fotos(ctx).any { it.gespeichert.startsWith("content:") }
+
+    /** Foto löschen: lokal (Original + Vorschau) und – damit es nicht wiederkommt – auf dem Mini-Handy */
+    fun loesche(ctx: Context, f: Foto) {
+        Bildablage.loesche(ctx, f.gespeichert)
+        File(vorschauOrdner(ctx), f.name).delete()
+        speichereFotos(ctx, fotos(ctx).filter { it.name != f.name })
+        val ign = ignoriert(ctx) + f.name
+        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putStringSet("ignoriert", ign).apply()
+        val a = adresse(ctx)
+        if (a.isNotBlank()) Thread { runCatching { hole(a, "/loeschen/${java.net.URLEncoder.encode(f.name, "UTF-8")}", 3000) } }.start()
+    }
+
+    private fun ignoriert(ctx: Context): Set<String> =
+        ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getStringSet("ignoriert", emptySet())?.toSet() ?: emptySet()
+
     fun temperaturen(ctx: Context): List<Messwert> {
         val f = tempDatei(ctx); if (!f.exists()) return emptyList()
         return f.readLines().mapNotNull { z ->
@@ -125,7 +154,7 @@ object Growroom {
         val vorhanden = liste.map { it.name }.toHashSet()
         val fa = JSONArray(String(hole(adresse, "/fotos?seit=0")))
         val neu = (0 until fa.length()).map { i -> fa.getJSONObject(i).let { Foto(it.getString("name"), it.getLong("zeit"), it.optLong("groesse")) } }
-            .filter { it.name !in vorhanden }
+            .filter { it.name !in vorhanden && it.name !in ignoriert(ctx) }
         val ziel = pflanze(ctx).ifBlank { "Growroom" }
         neu.forEachIndexed { i, f ->
             fortschritt("Hole Foto ${i + 1}/${neu.size} …")

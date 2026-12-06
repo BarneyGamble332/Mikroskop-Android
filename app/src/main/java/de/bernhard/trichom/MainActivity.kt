@@ -143,7 +143,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.messen).setOnClickListener { messen() }
         findViewById<Button>(R.id.laden).setOnClickListener { bildWahl.launch("image/*") }
         findViewById<Button>(R.id.foto).setOnClickListener { foto() }
-        fotoUri = savedInstanceState?.getString("fotoUri")?.let { Uri.parse(it) }
+        fotoOrt = savedInstanceState?.getString("fotoOrt")
         fotoPflanze = savedInstanceState?.getString("fotoPflanze") ?: ""
         findViewById<TextView>(R.id.einstellungen).setOnClickListener { startActivity(Intent(this, EinstellungenActivity::class.java)) }
         status.setOnClickListener { zeigeDiagnose() }
@@ -156,6 +156,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        pruefeSpeicherort()
         zeigePflanzen()
     }
 
@@ -727,7 +728,7 @@ class MainActivity : AppCompatActivity() {
             synchronized(serie) { serie.clear() }
             runOnUiThread {
                 status.text = "Mikroskop verbunden"
-                Toast.makeText(this, "Gespeichert in Bilder/${Bildablage.HAUPTORDNER}/${Bildablage.ordnerName(pflanze)}",
+                Toast.makeText(this, "Gespeichert in ${Bildablage.ortText(pflanze)}",
                     Toast.LENGTH_LONG).show()
             }
         }
@@ -958,21 +959,56 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ------------------------------------------------------------ Speicherort (Eigene Dateien/TrichomScope)
+    private var umzugGefragt = false
+
+    private fun pruefeSpeicherort() {
+        if (Build.VERSION.SDK_INT < 30) return
+        if (!Bildablage.vollzugriff()) {
+            if (Speicherort.gefragt(this)) return
+            Speicherort.setzeGefragt(this)
+            AlertDialog.Builder(this).setTitle("📁 Eigener Ordner für alle Bilder")
+                .setMessage("TrichomScope kann alle Bilder (Mikroskop, Fotos, Growroom) in einem eigenen Ordner ablegen:\n\n" +
+                    "Eigene Dateien → Interner Speicher → TrichomScope → <Pflanze>\n\n" +
+                    "Dafür braucht die App die Berechtigung „Zugriff auf alle Dateien“. Im nächsten Schritt den Schalter für TrichomScope einschalten.\n\n" +
+                    "Ohne Berechtigung bleiben die Bilder unter Bilder/TrichomScope. Änderbar unter ⚙ → Speicherort.")
+                .setPositiveButton("Berechtigung erteilen") { _, _ -> Speicherort.berechtigungOeffnen(this) }
+                .setNegativeButton("Später", null).show()
+            return
+        }
+        if (!umzugGefragt && Speicherort.hatAlteBilder(this)) {
+            umzugGefragt = true
+            AlertDialog.Builder(this).setTitle("Vorhandene Bilder umziehen?")
+                .setMessage("Bisherige Bilder liegen noch unter Bilder/TrichomScope. Sollen sie nach Eigene Dateien/TrichomScope verschoben werden?")
+                .setPositiveButton("Umziehen") { _, _ -> umziehen() }
+                .setNegativeButton("Nein", null).show()
+        }
+    }
+
+    private fun umziehen() {
+        status.text = "Ziehe Bilder um …"
+        analyse.post {
+            val n = runCatching { Speicherort.umziehen(this) }.getOrDefault(0)
+            runOnUiThread { Toast.makeText(this, "$n Bilder nach Eigene Dateien/TrichomScope verschoben", Toast.LENGTH_LONG).show() }
+        }
+    }
+
     // ------------------------------------------------------------ Foto mit der Handykamera
-    private var fotoUri: Uri? = null
+    /** Ort des Fotos, das die Kamera-App gerade aufnimmt (Pfad oder content://) */
+    private var fotoOrt: String? = null
     private var fotoPflanze = ""
 
     private val fotoAufnahme = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val u = fotoUri ?: return@registerForActivityResult
-        fotoUri = null
+        val ort = fotoOrt ?: return@registerForActivityResult
+        fotoOrt = null
         if (ok) {
             val jetzt = System.currentTimeMillis()
+            Bildablage.bekanntMachen(this, ort)
             Messungen.neu(this, Messung(id = jetzt, zeit = jetzt, pflanze = fotoPflanze,
-                n = 0, klar = 0, milchig = 0, bernstein = 0, bild = u.toString(), typ = "foto"))
-            Toast.makeText(this, "Foto gespeichert in Bilder/${Bildablage.HAUPTORDNER}/${Bildablage.ordnerName(fotoPflanze)}",
-                Toast.LENGTH_LONG).show()
+                n = 0, klar = 0, milchig = 0, bernstein = 0, bild = ort, typ = "foto"))
+            Toast.makeText(this, "Foto gespeichert in ${Bildablage.ortText(fotoPflanze)}", Toast.LENGTH_LONG).show()
         } else {
-            Bildablage.loesche(this, u.toString())
+            Bildablage.loesche(this, ort)
         }
     }
 
@@ -985,18 +1021,18 @@ class MainActivity : AppCompatActivity() {
             kameraRechtFuerFoto.launch(Manifest.permission.CAMERA); return
         }
         val p = Pflanzen.aktiv(this)
-        val u = Bildablage.neuerEintrag(this, p, Bildablage.dateiname(this, p, "Foto"))
-        if (u == null) { Toast.makeText(this, "Speicherplatz für Foto nicht verfügbar", Toast.LENGTH_SHORT).show(); return }
-        fotoUri = u; fotoPflanze = p
-        runCatching { fotoAufnahme.launch(u) }.onFailure {
-            Bildablage.loesche(this, u.toString()); fotoUri = null
+        val z = Bildablage.neuesZiel(this, p, Bildablage.dateiname(this, p, "Foto"))
+        if (z == null) { Toast.makeText(this, "Speicherplatz für Foto nicht verfügbar", Toast.LENGTH_SHORT).show(); return }
+        fotoOrt = z.ort; fotoPflanze = p
+        runCatching { fotoAufnahme.launch(z.uri) }.onFailure {
+            Bildablage.loesche(this, z.ort); fotoOrt = null
             Toast.makeText(this, "Keine Kamera-App gefunden", Toast.LENGTH_SHORT).show()
         }
     }
 
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
-        fotoUri?.let { out.putString("fotoUri", it.toString()) }
+        fotoOrt?.let { out.putString("fotoOrt", it) }
         out.putString("fotoPflanze", fotoPflanze)
     }
 }

@@ -161,6 +161,18 @@ class UeberwachungActivity : AppCompatActivity() {
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(0, 0, (6 * d).toInt(), 0)
                 setOnClickListener { zeigeFoto(f) }
+                setOnLongClickListener {
+                    AlertDialog.Builder(this@UeberwachungActivity).setTitle("Foto löschen?")
+                        .setMessage(SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.GERMANY).format(Date(f.zeit)) +
+                            "\nDas Foto wird hier und auf dem Überwachungs-Handy gelöscht.")
+                        .setPositiveButton("Löschen") { _, _ ->
+                            Growroom.loesche(this@UeberwachungActivity, f)
+                            if (bildText.tag == f.name) bildText.tag = null
+                            zeige()
+                        }
+                        .setNegativeButton("Abbrechen", null).show()
+                    true
+                }
             }
             box.addView(ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
@@ -173,6 +185,7 @@ class UeberwachungActivity : AppCompatActivity() {
             leiste.addView(box)
         }
         if (bildText.tag == null) fotos.lastOrNull()?.let { zeigeFoto(it) }
+        if (fotos.isNotEmpty()) bildText.append("\nFoto in der Leiste lange drücken = löschen")
         if (fotos.isEmpty()) bildText.text = "Noch keine Fotos. TrichomScope Mini auf dem Überwachungs-Handy starten, dann ↻ Abgleichen."
         zeigeStatus()
     }
@@ -197,7 +210,7 @@ class UeberwachungActivity : AppCompatActivity() {
             append(if (a.isBlank()) "Überwachungs-Handy noch nicht gefunden" else "Überwachungs-Handy: $a")
             if (ab > 0) append(" · abgeglichen ${fmt.format(Date(ab))}")
             val p = Growroom.pflanze(this@UeberwachungActivity)
-            append("\nFotos werden abgelegt unter: Bilder/TrichomScope/${if (p.isBlank()) "Growroom" else Bildablage.ordnerName(p)}")
+            append("\nFotos werden abgelegt unter: ${Bildablage.ortText(p.ifBlank { "Growroom" })}")
         }
     }
 

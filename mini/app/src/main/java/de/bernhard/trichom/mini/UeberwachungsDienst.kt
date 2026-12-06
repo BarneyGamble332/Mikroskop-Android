@@ -81,6 +81,11 @@ class UeberwachungsDienst : Service() {
             temperaturen = { seit -> MiniSpeicher.temperaturen(this, seit) },
             jetztFoto = { h.post { foto("auf Anfrage") } },
             zeitVon = { MiniSpeicher.zeitVon(it) },
+            loeschen = { name ->
+                val f = MiniSpeicher.fotos(this).firstOrNull { it.name == name }
+                File(MiniSpeicher.vorschauOrdner(this), name).delete()
+                f?.delete() ?: false
+            },
         ).also { it.starte() }
         meldeImNetzAn()
 

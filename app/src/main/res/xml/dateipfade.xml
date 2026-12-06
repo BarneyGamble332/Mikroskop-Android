@@ -2,4 +2,6 @@
 <paths>
     <files-path name="daten" path="." />
     <cache-path name="cache" path="." />
+    <external-path name="trichomscope" path="TrichomScope/" />
+    <external-files-path name="bilder" path="." />
 </paths>

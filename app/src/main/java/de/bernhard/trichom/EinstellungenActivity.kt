@@ -24,6 +24,8 @@ class EinstellungenActivity : AppCompatActivity() {
         aufbauen()
     }
 
+    override fun onResume() { super.onResume(); aufbauen() }   // nach Rückkehr aus den Berechtigungen
+
     private fun aufbauen() {
         val d = resources.displayMetrics.density
         val pad = (16 * d).toInt()
@@ -80,6 +82,34 @@ class EinstellungenActivity : AppCompatActivity() {
             setPadding(0, pad, 0, 0)
             setOnCheckedChangeListener { _, an -> p = p.copy(schaerfeFilter = an); Einstellungen.speichere(this@EinstellungenActivity, p) }
         })
+
+        // Speicherort
+        inhalt.addView(TextView(this).apply {
+            this.text = "📁 Speicherort der Bilder"; textSize = 16f; setTextColor(text); setPadding(0, pad * 2, 0, 0)
+        })
+        val voll = Bildablage.vollzugriff()
+        inhalt.addView(TextView(this).apply {
+            this.text = if (voll) "Eigene Dateien → Interner Speicher → TrichomScope → <Pflanze>"
+                else "Bilder/TrichomScope/<Pflanze> (für einen eigenen Ordner in Eigene Dateien fehlt die Berechtigung „Zugriff auf alle Dateien“)"
+            textSize = 13f; setTextColor(text2)
+        })
+        if (!voll && android.os.Build.VERSION.SDK_INT >= 30) inhalt.addView(Button(this).apply {
+            this.text = "Berechtigung erteilen"
+            setOnClickListener { Speicherort.berechtigungOeffnen(this@EinstellungenActivity) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        if (voll && Speicherort.hatAlteBilder(this)) inhalt.addView(Button(this).apply {
+            this.text = "Alte Bilder aus Bilder/TrichomScope umziehen"
+            setOnClickListener {
+                isEnabled = false; this.text = "Ziehe um …"
+                Thread {
+                    val n = runCatching { Speicherort.umziehen(this@EinstellungenActivity) }.getOrDefault(0)
+                    runOnUiThread {
+                        android.widget.Toast.makeText(this@EinstellungenActivity, "$n Bilder verschoben", android.widget.Toast.LENGTH_LONG).show()
+                        aufbauen()
+                    }
+                }.start()
+            }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         // Lernen
         val gelernt = Lernen.anzahl(this)

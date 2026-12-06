@@ -20,7 +20,7 @@ Ein altes Handy (z. B. Galaxy A6+, Android 10) steht im Growroom am Ladekabel un
 
 In der Hauptapp zeigt der Reiter **Überwachung** Temperaturverlauf (24 h / 7 / 30 Tage), Tages-Min/Max und die
 Foto-Zeitleiste. „↻ Abgleichen“ findet das Mini-Handy im WLAN automatisch (oder Adresse unter ⚙) und legt die
-Originale unter `Bilder/TrichomScope/Growroom/` bzw. im Ordner einer gewählten Pflanze ab.
+Originale im Ordner `TrichomScope/Growroom/` bzw. im Ordner einer gewählten Pflanze ab.
 
 ## Benutzung
 1. Mikroskop per USB-C anschließen und einschalten → App öffnet sich bzw. fragt nach USB-Zugriff.
@@ -33,7 +33,11 @@ Originale unter `Bilder/TrichomScope/Growroom/` bzw. im Ordner einer gewählten 
 **Pflanzen**: im 📅 Kalender verwalten – Pflanzenzeile unter dem Monat (antippen = Pflanzenmenü mit Phasen,
 Notizen, Kürzel, Umbenennen, Löschen) und „＋ Neue Pflanze“ (Name, Wachstum Tag 1, allgemeine Notiz wie Züchter/Samen/Steckling). Im Mikroskop-Bereich wählt die
 Leiste oben nur die aktive Pflanze (lange drücken = Pflanzenmenü).
-**Ablage**: Alle Bilder liegen unter `Bilder/TrichomScope/<Pflanze>/` (Galerie-Album je Pflanze):
+**Ablage**: Mit der Berechtigung „Zugriff auf alle Dateien“ liegen alle Bilder (Mikroskop, Fotos, Growroom) unter
+**Eigene Dateien → Interner Speicher → TrichomScope → <Pflanze>** (auch in der Galerie sichtbar); ohne sie unter
+`Bilder/TrichomScope/<Pflanze>/`. Vorhandene Bilder lassen sich unter ⚙ → Speicherort umziehen.
+Löschen: in der Messungsübersicht Bild lange drücken (Werte werden neu berechnet) oder „Ganze Messung löschen“;
+Growroom-Fotos in der Überwachung lange drücken (auch auf dem Mini-Handy gelöscht).
 `<Pflanze>_<Phase>_Messung_…jpg` (ausgewertet), `…_original.jpg` (Mikroskopbild), `<Pflanze>_<Phase>_Foto_…jpg`
 (Handykamera), z. B. `Gorilla_BW3_Messung_2026-12-06_07-41-00.jpg` (BW3 = Blüte Woche 3).
 7. **Bild laden**: wertet ein vorhandenes Foto aus (z. B. aus der Anesok-App, falls USB nicht klappt).

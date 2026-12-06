@@ -146,14 +146,28 @@ object Messungen {
     private fun schreibe(ctx: Context, l: List<Messung>) =
         datei(ctx).writeText(l.joinToString("") { it.json().toString() + "\n" })
 
+    /** alle Bilder einer Messung in den Ordner einer Pflanze verschieben (Orte werden angepasst) */
+    fun verschiebeBilder(ctx: Context, m: Messung, pflanze: String): Messung {
+        fun v(o: String) = if (o.isBlank()) o else Bildablage.verschiebe(ctx, o, pflanze)
+        return m.copy(bild = v(m.bild), original = v(m.original), weitere = m.weitere.map { v(it) })
+    }
+
+    /** Galerie-Bilder (content://) in den eigenen Ordner umziehen; liefert Anzahl umgezogener Bilder */
+    fun umziehen(ctx: Context): Int {
+        var n = 0
+        val neu = alle(ctx).map { m ->
+            fun u(o: String): String { val r = Bildablage.umziehen(ctx, o, m.pflanze); if (r != o) n++; return r }
+            m.copy(bild = u(m.bild), original = u(m.original), weitere = m.weitere.map { u(it) })
+        }
+        schreibe(ctx, neu)
+        return n
+    }
+
     fun aendere(ctx: Context, m: Messung) = schreibe(ctx, alle(ctx).map { if (it.id == m.id) m else it })
 
     fun pflanzeUmbenennen(ctx: Context, alt: String, neu: String) {
         schreibe(ctx, alle(ctx).map { m ->
-            if (m.pflanze != alt) m else {
-                m.alleBilder.forEach { Bildablage.verschiebe(ctx, it, neu) }
-                m.copy(pflanze = neu)
-            }
+            if (m.pflanze != alt) m else verschiebeBilder(ctx, m, neu).copy(pflanze = neu)
         })
     }
 
@@ -304,4 +318,27 @@ object Massstab {
         val d = kk.map { 2f * it.r }.sorted()[kk.size / 2]
         return d * mmB / e.bildBreite * 1000f
     }
+}
+
+/** Speicherort: eigener Ordner "TrichomScope" in Eigene Dateien (Berechtigung) und Umzug alter Bilder */
+object Speicherort {
+    private const val NAME = "einstellungen"
+
+    fun gefragt(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getBoolean("ortGefragt", false)
+    fun setzeGefragt(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putBoolean("ortGefragt", true).apply()
+
+    fun hatAlteBilder(ctx: Context) =
+        Messungen.alle(ctx).any { m -> m.alleBilder.any { it.startsWith("content:") } } || Growroom.hatGalerieBilder(ctx)
+
+    /** Systemseite "Zugriff auf alle Dateien" für diese App öffnen */
+    fun berechtigungOeffnen(a: android.app.Activity) {
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        runCatching {
+            a.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                .setData(android.net.Uri.parse("package:${a.packageName}")))
+        }.onFailure { a.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+    }
+
+    /** alle Bilder aus Bilder/TrichomScope nach Eigene Dateien/TrichomScope umziehen */
+    fun umziehen(ctx: Context): Int = Messungen.umziehen(ctx) + Growroom.umziehen(ctx)
 }
