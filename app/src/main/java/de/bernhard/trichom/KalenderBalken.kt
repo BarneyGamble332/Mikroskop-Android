@@ -14,7 +14,8 @@ import java.time.YearMonth
 
 /**
  * Monatskalender mit Balken: je Woche eine Zeile, darin je Pflanze ein farbiger Balken
- * (Farbe = Phase), Kürzel + Phasentag am Balkenanfang, darunter die Symbole des Tages.
+ * (Farbe = Phase), Kürzel + Phasenwoche (z. B. BW3) am Balkenanfang, darunter die Symbole des Tages.
+ * Balken laufen nur bis heute.
  */
 class KalenderBalken(ctx: Context) : View(ctx) {
 
@@ -54,8 +55,9 @@ class KalenderBalken(ctx: Context) : View(ctx) {
         neuAufbauen(); requestLayout(); invalidate()
     }
 
+    /** Phase an einem Tag – Balken laufen nur bis heute, nicht in die Zukunft */
     private fun aktiv(p: PflanzeInfo, t: LocalDate): Pair<Phase, Int>? =
-        p.phaseAm(t)?.takeIf { it.first != Phase.LAGERUNG }
+        if (t.isAfter(LocalDate.now())) null else p.phaseAm(t)?.takeIf { it.first != Phase.LAGERUNG }
 
     private fun neuAufbauen() {
         val erster = monat.atDay(1)
@@ -120,7 +122,7 @@ class KalenderBalken(ctx: Context) : View(ctx) {
                     if (!anfangEcht) c.drawRect(r.left, r.top, r.left + 6 * d, r.bottom, balken)
                     if (!endeEcht) c.drawRect(r.right - 6 * d, r.top, r.right, r.bottom, balken)
                     // Kürzel + Phasentag am Abschnittsanfang
-                    val text = "${kuerzel[p.name] ?: "?"} ${ph.first.kurz}${ph.second}"
+                    val text = "${kuerzel[p.name] ?: "?"} ${phasenWoche(ph.first, ph.second)}"
                     c.save(); c.clipRect(r)
                     c.drawText(text, r.left + 5 * d, yb + balkenH - 4.5f * d, etikett)
                     c.restore()

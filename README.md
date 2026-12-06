@@ -53,7 +53,7 @@ den Maßstab (📏) festlegen.
 **📅 Kalender & Pflanzenmenü**: Jede Pflanze hat Phasen mit eigenem „Tag 1“ (Wachstum → Blüte →
 Trocknung → Lagerung) und Notizen (💧 gegossen, 🧪 gedüngt, ✂️ beschnitten, 📝 frei). Pflanze in der Leiste
 lange drücken → „Phasen & Notizen“. Der Kalender zeigt den Monat (◀ ▶ blättern); jede Pflanze läuft als Balken durch die Wochen (Farbe = Phase,
-Kürzel + Phasentag am Balkenanfang, z. B. „GOR B23“), darunter je Tag die Symbole (Notizen, 🔬 Messungen, 📷 Fotos).
+Kürzel + Phasenwoche am Balkenanfang, z. B. „GOR BW3“ = Blüte Woche 3; Balken laufen bis heute), darunter je Tag die Symbole (Notizen, 🔬 Messungen, 📷 Fotos).
 Balken antippen öffnet das Pflanzenmenü (dort auch das Kürzel änderbar), lange drücken = Notiz für den Tag. Ab Lagerung erscheint die Pflanze nicht mehr im Kalender.
 
 **🧠 Korrigieren & Lernen**: Im Ergebnisbild (auch bei Papier-Proben) einen Kreis antippen schaltet die Einstufung

@@ -88,7 +88,7 @@ class PflanzeActivity : AppCompatActivity() {
         })
         val heute = p.phaseAm(LocalDate.now())
         inhalt.addView(TextView(this).apply {
-            this.text = heute?.let { (ph, t) -> "Heute: ${ph.anzeige}, Tag $t" } ?: "Noch nicht gestartet"
+            this.text = heute?.let { (ph, t) -> "Heute: ${phasenWoche(ph, t)} – ${ph.anzeige}, Woche ${(t - 1) / 7 + 1} (Tag $t)" } ?: "Noch nicht gestartet"
             textSize = 16f; setTextColor(heute?.first?.farbe ?: text2); setPadding(0, pad / 4, 0, pad / 2)
         })
 
@@ -161,7 +161,7 @@ class PflanzeActivity : AppCompatActivity() {
             this.text = "Noch keine Notizen"; setTextColor(text2); setPadding(0, pad / 2, 0, 0)
         })
         for (n in p.notizen.sortedByDescending { it.tag }) {
-            val ph = p.phaseAm(n.tag)?.let { (x, t) -> " (${x.kurz}$t)" } ?: ""
+            val ph = p.phaseAm(n.tag)?.let { (x, t) -> " (${phasenWoche(x, t)})" } ?: ""
             inhalt.addView(TextView(this).apply {
                 this.text = "${n.tag.format(NotizDialog.fmt)}$ph   ${n.art.symbol} ${n.art.anzeige}" + (if (n.text.isNotBlank()) " – ${n.text}" else "")
                 textSize = 15f; setTextColor(text); setPadding(0, pad / 2, 0, pad / 2)

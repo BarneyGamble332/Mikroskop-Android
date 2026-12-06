@@ -8,6 +8,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
+/** Phasenwoche als Kürzel: Tag 1–7 = W1 → z. B. "BW3" für Blüte Woche 3 */
+fun phasenWoche(p: Phase, tag: Int) = "${p.kurz}W${(tag - 1) / 7 + 1}"
+
 enum class Phase(val anzeige: String, val kurz: String, val farbe: Int) {
     WACHSTUM("Wachstum", "W", 0xFF7CB342.toInt()),
     BLUETE("Blüte", "B", 0xFFE573B5.toInt()),
@@ -171,5 +174,5 @@ object Pflanzen {
 
     /** Kurzanzeige für die Pflanzen-Leiste, z. B. "B23" */
     fun kurzPhase(ctx: Context, name: String): String? =
-        info(ctx, name)?.phaseAm(LocalDate.now())?.let { (p, t) -> "${p.kurz}$t" }
+        info(ctx, name)?.phaseAm(LocalDate.now())?.let { (p, t) -> phasenWoche(p, t) }
 }

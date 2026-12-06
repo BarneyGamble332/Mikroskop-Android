@@ -86,7 +86,7 @@ class KalenderActivity : AppCompatActivity() {
         val leg = SpannableStringBuilder()
         leg.append(kz.entries.joinToString("   ") { "${it.value} = ${it.key}" } + "\n")
         for (ph in listOf(Phase.WACHSTUM, Phase.BLUETE, Phase.TROCKNUNG)) {
-            val st = leg.length; leg.append("■ ${ph.kurz} ${ph.anzeige}   ")
+            val st = leg.length; leg.append("■ ${ph.kurz}W = ${ph.anzeige}woche   ")
             leg.setSpan(ForegroundColorSpan(ph.farbe), st, st + 1, 0)
         }
         leg.append("\n💧 gegossen · 🧪 gedüngt · ✂️ beschnitten · 📝 Notiz · 🔬 Messung · 📷 Foto\n" +
@@ -103,7 +103,7 @@ class KalenderActivity : AppCompatActivity() {
         for (p in pflanzen) {
             val ph = p.phaseAm(t)
             if (ph == null || ph.first == Phase.LAGERUNG) continue
-            sb.append("🌿 ${p.name}: ${ph.first.anzeige}, Tag ${ph.second}\n")
+            sb.append("🌿 ${p.name}: ${phasenWoche(ph.first, ph.second)} – ${ph.first.anzeige}, Woche ${(ph.second - 1) / 7 + 1}, Tag ${ph.second}\n")
             for (n in p.notizen.filter { it.tag == t })
                 sb.append("   ${n.art.symbol} ${n.art.anzeige}" + (if (n.text.isNotBlank()) " – ${n.text}" else "") + "\n")
             for (m in mess.filter { it.pflanze == p.name }) {
