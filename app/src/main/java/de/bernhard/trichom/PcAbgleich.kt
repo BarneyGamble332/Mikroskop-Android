@@ -30,7 +30,7 @@ import javax.net.ssl.SSLContext
 /**
  * PC-Abgleich (Linux-Version): verschlüsselter Server (TLS), der nur läuft, solange der Bildschirm
  * „PC-Abgleich“ offen ist. Nur gekoppelte PCs dürfen Daten lesen; das Handy gibt nur Daten heraus,
- * es nimmt nichts an (nur lesen).
+ * es nimmt nur bearbeitete Erkennungen an, und nur nach Bestätigung am Handy.
  *
  * Kopplung (einmalig, wie bei Bluetooth mit Zahlenvergleich):
  *  1. PC → /v1/koppeln/start?name=…&commit=SHA256(token)   ← Handy antwortet mit Zufallswert (nonce)
@@ -38,6 +38,8 @@ import javax.net.ssl.SSLContext
  *  3. beide zeigen einen 6-stelligen Code = SHA256(Zertifikat ‖ token ‖ nonce); stimmt er überein, bestätigt man am Handy.
  *  Der PC merkt sich den Fingerabdruck des Handy-Zertifikats, das Handy nur den Hash des Tokens.
  * Danach: Anfragen mit Kopfzeile „X-Token“, der PC prüft vor jeder Anfrage den Zertifikats-Fingerabdruck.
+ * Schreiben: nur POST /v1/aenderungen (am PC bearbeitete Erkennungen vorhandener Messungen) – jede Übernahme
+ * muss am Handy bestätigt werden, alte Fassungen werden gesichert.
  */
 object PcAbgleich {
     const val PORT = 8766
@@ -136,24 +138,33 @@ object PcAbgleich {
     fun stand(ctx: Context): Pair<JSONObject, Map<String, String>> {
         val orte = HashMap<String, String>()
         val dateien = JSONArray()
-        fun datei(ort: String, ordner: String): String {
+        /** version: ändert sich, wenn die Datei neu geschrieben wurde (PC holt sie dann erneut) */
+        fun datei(ort: String, ordner: String, version: String = ""): String {
             if (ort.isBlank()) return ""
             val id = hex(sha256(ort.toByteArray())).take(20)
             if (id in orte) return id
             val (name, groesse) = dateiInfo(ctx, ort) ?: return ""
             orte[id] = ort
-            dateien.put(JSONObject().put("id", id).put("name", name).put("ordner", ordner).put("groesse", groesse))
+            dateien.put(JSONObject().put("id", id).put("name", name).put("ordner", ordner).put("groesse", groesse)
+                .put("v", "$groesse-$version"))
             return id
         }
         val ergebnisse = JSONObject()
+        val hashes = JSONObject()
         val messungen = JSONArray()
         for (m in Messungen.alle(ctx)) {
             val o = m.json()
-            o.put("bild", datei(m.bild, m.pflanze)); o.put("original", datei(m.original, m.pflanze))
-            o.put("weitere", JSONArray(m.weitere.map { datei(it, m.pflanze) }))
-            o.put("ergebnisse", JSONArray(m.ergebnisse.map { p ->
+            val h = m.bildPaare().indices.map { PcUebernahme.hashVon(m.ergebnisse.getOrNull(it)) }
+            val paare = m.bildPaare()
+            o.put("bild", datei(m.bild, m.pflanze, h.getOrElse(0) { "" })); o.put("original", datei(m.original, m.pflanze))
+            o.put("weitere", JSONArray(paare.drop(1).flatMapIndexed { j, (mk, orig) ->
+                listOf(datei(mk, m.pflanze, h.getOrElse(j + 1) { "" }), datei(orig, m.pflanze))
+            }.take(m.weitere.size)))
+            o.put("ergebnisse", JSONArray(m.ergebnisse.mapIndexed { j, p ->
                 val f = File(p)
-                if (p.isNotBlank() && f.exists()) runCatching { ergebnisse.put(f.name, JSONObject(f.readText())); f.name }.getOrDefault("") else ""
+                if (p.isNotBlank() && f.exists()) runCatching {
+                    ergebnisse.put(f.name, JSONObject(f.readText())); hashes.put(f.name, h.getOrElse(j) { "" }); f.name
+                }.getOrDefault("") else ""
             }))
             messungen.put(o)
         }
@@ -168,7 +179,7 @@ object PcAbgleich {
             .put("version", 1).put("zeit", System.currentTimeMillis())
             .put("geraet", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
             .put("pflanzen", JSONArray(Pflanzen.infos(ctx).map { it.json() }))
-            .put("messungen", messungen).put("ergebnisse", ergebnisse)
+            .put("messungen", messungen).put("ergebnisse", ergebnisse).put("ergebnisHashes", hashes)
             .put("growroom", JSONObject().put("fotos", fotos).put("temperaturen", temps))
             .put("dateien", dateien)
         return j to orte
@@ -179,6 +190,8 @@ object PcAbgleich {
         private val ctx: Context,
         /** Kopplungsanfrage anzeigen und auf Antwort warten (blockiert, max. 90 s) */
         private val frage: (name: String, code: String) -> Boolean,
+        /** Änderungen vom PC: 0 = ablehnen, 1 = ohne Konflikte übernehmen, 2 = alle übernehmen (blockiert) */
+        private val entscheide: (pc: String, zeilen: List<String>, konflikte: Int) -> Int,
         private val melde: (String) -> Unit,
     ) {
         private var sock: ServerSocket? = null
@@ -214,7 +227,7 @@ object PcAbgleich {
             val zeilen = kopf.split("\r\n")
             val teile = zeilen[0].split(" ")
             val aus = c.getOutputStream()
-            if (teile.size < 2 || teile[0] != "GET") { antworte(aus, 405, "nur GET"); return }
+            if (teile.size < 2 || (teile[0] != "GET" && teile[0] != "POST")) { antworte(aus, 405, "nicht erlaubt"); return }
             val kopfzeilen = zeilen.drop(1).mapNotNull { z -> z.indexOf(':').takeIf { it > 0 }?.let { z.substring(0, it).trim().lowercase() to z.substring(it + 1).trim() } }.toMap()
             val ziel = teile[1]
             val pfad = ziel.substringBefore('?')
@@ -222,6 +235,37 @@ object PcAbgleich {
                 val kv = it.split('='); if (kv.size == 2) kv[0] to URLDecoder.decode(kv[1], "UTF-8") else null
             }.toMap()
 
+            if (teile[0] == "POST") {
+                if (pfad != "/v1/aenderungen") { antworte(aus, 405, "nicht erlaubt"); return }
+                val pc = berechtigt(kopfzeilen["x-token"]) ?: run { antworte(aus, 401, "nicht gekoppelt"); return }
+                val laenge = kopfzeilen["content-length"]?.toIntOrNull() ?: -1
+                if (laenge !in 1..20_000_000) { antworte(aus, 413, "zu groß"); return }
+                val body = ByteArray(laenge); var n = 0
+                while (n < laenge) { val r = ein.read(body, n, laenge - n); if (r < 0) return; n += r }
+                val liste = PcUebernahme.lies(runCatching { JSONObject(String(body)) }.getOrNull() ?: run { antworte(aus, 400, "kein JSON"); return })
+                if (liste.isEmpty()) { json(aus, JSONObject().put("ergebnis", JSONArray())); return }
+                if (fragtGerade) { antworte(aus, 409, "Am Handy läuft gerade eine andere Rückfrage"); return }
+                PcUebernahme.pruefe(ctx, liste)
+                val gueltig = liste.filter { it.gueltig }
+                fragtGerade = true
+                val wahl = try { if (gueltig.isEmpty()) 0 else entscheide(pc.name, gueltig.map { it.beschreibung }, gueltig.count { it.konflikt }) } finally { fragtGerade = false }
+                val stapel = JSONArray()
+                val erg = JSONArray()
+                for (a in liste) {
+                    val status = when {
+                        !a.gueltig -> "ungueltig"
+                        wahl == 0 -> "abgelehnt"
+                        a.konflikt && wahl == 1 -> "konflikt"
+                        else -> if (runCatching { PcUebernahme.anwenden(ctx, a, stapel) }.getOrDefault(false)) "uebernommen" else "fehler"
+                    }
+                    erg.put(JSONObject().put("messung", a.messung).put("index", a.index).put("status", status))
+                }
+                PcUebernahme.merkeStapel(ctx, stapel)
+                orte = emptyMap()
+                if (stapel.length() > 0) melde("${stapel.length()} Änderungen von „${pc.name}“ übernommen")
+                json(aus, JSONObject().put("ergebnis", erg))
+                return
+            }
             when (pfad) {
                 "/v1/hallo" -> json(aus, JSONObject().put("app", "TrichomScope").put("geraet", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"))
                 "/v1/koppeln/start" -> {

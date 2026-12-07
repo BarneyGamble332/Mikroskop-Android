@@ -98,3 +98,50 @@ def temperaturen(stand):
         except (ValueError, TypeError, IndexError):
             pass
     return erg
+
+
+def zaehle(ergebnis):
+    k = [x for x in (ergebnis or {}).get("koepfe", []) if not x.get("ign")]
+    return {"n": len(k), "klar": sum(1 for x in k if x.get("k") == "KLAR"),
+            "milchig": sum(1 for x in k if x.get("k") == "MILCHIG"),
+            "bernstein": sum(1 for x in k if x.get("k") == "BERNSTEIN")}
+
+
+def mit_aenderungen(stand, aenderungen):
+    """Datenstand mit den am PC bearbeiteten (noch nicht übertragenen) Erkennungen; Summen werden angepasst."""
+    if not stand or not aenderungen:
+        return stand
+    s = dict(stand)
+    erg = dict(stand.get("ergebnisse", {}))
+    ms = []
+    for m in stand.get("messungen", []):
+        offen = [a for a in aenderungen.values() if a["messung"] == m["id"]]
+        if not offen:
+            ms.append(m)
+            continue
+        m = dict(m)
+        namen = list(m.get("ergebnisse") or [])
+        for a in offen:
+            i = a["index"]
+            if i >= len(namen) or not namen[i]:
+                continue
+            alt = zaehle(stand.get("ergebnisse", {}).get(namen[i]))
+            neu = zaehle(a["ergebnis"])
+            for schl in ("n", "klar", "milchig", "bernstein"):
+                m[schl] = m.get(schl, 0) - alt[schl] + neu[schl]
+            schl_pc = namen[i] + "#pc"
+            erg[schl_pc] = a["ergebnis"]
+            namen[i] = schl_pc
+        if m.get("dichte", -1) > 0 and stand_n(m, stand) > 0:
+            m["dichte"] = m["dichte"] * m["n"] / stand_n(m, stand)
+        m["ergebnisse"] = namen
+        m["_offen"] = len(offen)
+        ms.append(m)
+    s["messungen"] = ms
+    s["ergebnisse"] = erg
+    return s
+
+
+def stand_n(m, stand):
+    o = next((x for x in stand.get("messungen", []) if x["id"] == m["id"]), None)
+    return o["n"] if o else 0

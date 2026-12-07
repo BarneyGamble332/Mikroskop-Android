@@ -53,7 +53,7 @@ class PcAbgleichActivity : AppCompatActivity() {
         inhalt.addView(TextView(this).apply {
             this.text = "Solange dieser Bildschirm offen ist, kann TrichomScope auf dem PC (Linux) mit „Abgleichen“ alle Pflanzen, " +
                 "Messungen, Bilder und Growroom-Daten abholen. Die Verbindung ist verschlüsselt (TLS), nur gekoppelte PCs haben Zugriff, " +
-                "und das Handy gibt nur Daten heraus – am PC kann nichts auf dem Handy verändert werden.\n\n" +
+                "am PC bearbeitete Kreise werden nur übernommen, wenn du es hier bestätigst.\n\n" +
                 "Erstes Mal: am PC „Koppeln“ wählen. Dann erscheint hier und am PC ein 6-stelliger Code – nur bestätigen, wenn beide gleich sind."
             textSize = 13f; setTextColor(text2)
         })
@@ -62,16 +62,63 @@ class PcAbgleichActivity : AppCompatActivity() {
         })
         pcBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         inhalt.addView(pcBox)
+        rueckgaengig = Button(this).apply {
+            setOnClickListener {
+                AlertDialog.Builder(this@PcAbgleichActivity).setTitle("Rückgängig?")
+                    .setMessage("Die zuletzt vom PC übernommenen Änderungen werden zurückgenommen (die vorherige Fassung wird wiederhergestellt).")
+                    .setPositiveButton("Rückgängig") { _, _ ->
+                        isEnabled = false
+                        Thread {
+                            val n = runCatching { PcUebernahme.rueckgaengig(this@PcAbgleichActivity) }.getOrDefault(0)
+                            runOnUiThread { log("$n Änderungen zurückgenommen"); zeigeRueckgaengig() }
+                        }.start()
+                    }.setNegativeButton("Abbrechen", null).show()
+            }
+        }
+        inhalt.addView(rueckgaengig, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad })
         protokoll = TextView(this).apply { textSize = 12f; setTextColor(text2); setPadding(0, pad, 0, 0) }
         inhalt.addView(protokoll)
         setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(inhalt) })
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         zeigePcs()
+        zeigeRueckgaengig()
+    }
+
+    private lateinit var rueckgaengig: Button
+
+    private fun zeigeRueckgaengig() {
+        val l = PcUebernahme.letzteUebernahme(this)
+        rueckgaengig.visibility = if (l == null) android.view.View.GONE else android.view.View.VISIBLE
+        rueckgaengig.isEnabled = true
+        if (l != null) rueckgaengig.text = "↶ Letzte PC-Übernahme rückgängig (${l.first} Bilder, ${fmt.format(Date(l.second))})"
+    }
+
+    /** Änderungen vom PC: Liste zeigen und auf Entscheidung warten (im Server-Thread) */
+    private fun entscheide(pc: String, zeilen: List<String>, konflikte: Int): Int {
+        val wahl = java.util.concurrent.atomic.AtomicInteger(0)
+        val fertig = CountDownLatch(1)
+        runOnUiThread {
+            val text = "„$pc“ möchte ${zeilen.size} bearbeitete Bilder übernehmen:\n\n" + zeilen.joinToString("\n") { "• $it" } +
+                (if (konflikte > 0) "\n\n⚠ $konflikte davon wurden inzwischen auch am Handy geändert." else "") +
+                "\n\nDie bisherige Fassung wird gesichert und kann rückgängig gemacht werden."
+            val b = AlertDialog.Builder(this).setTitle("Änderungen vom PC übernehmen?").setMessage(text)
+                .setNegativeButton("Ablehnen") { _, _ -> fertig.countDown() }
+                .setOnCancelListener { fertig.countDown() }
+            if (konflikte > 0) {
+                b.setPositiveButton("Ohne Konflikte") { _, _ -> wahl.set(1); fertig.countDown() }
+                b.setNeutralButton("Alle (PC gewinnt)") { _, _ -> wahl.set(2); fertig.countDown() }
+            } else b.setPositiveButton("Übernehmen") { _, _ -> wahl.set(2); fertig.countDown() }
+            b.show()
+        }
+        fertig.await(120, TimeUnit.SECONDS)
+        return wahl.get()
     }
 
     override fun onStart() {
         super.onStart()
-        val s = PcAbgleich.Server(this, frage = { name, code -> frage(name, code) }, melde = { m -> runOnUiThread { log(m); zeigePcs() } })
+        val s = PcAbgleich.Server(this, frage = { name, code -> frage(name, code) },
+            entscheide = { pc, zeilen, konflikte -> entscheide(pc, zeilen, konflikte) },
+            melde = { m -> runOnUiThread { log(m); zeigePcs(); zeigeRueckgaengig() } })
         val ok = runCatching { s.starte() }
         if (ok.isFailure) { status.text = "⚠ Server konnte nicht starten: ${ok.exceptionOrNull()?.message}"; return }
         server = s

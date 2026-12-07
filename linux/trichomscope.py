@@ -5,6 +5,7 @@ Daten kommen per „Abgleichen“ vom Handy (Bildschirm „PC-Abgleich“ in der
 für gekoppelte PCs. Ablage: ~/TrichomScope/Bilder/<Pflanze>/ und ~/TrichomScope/.daten/
 """
 import datetime as dt
+import json
 import os
 import socket
 import subprocess
@@ -546,39 +547,218 @@ class VerlaufDiagramm(QWidget):
         p.end()
 
 
+class KreisBild(ZoomBild):
+    """Bild mit Erkennungskreisen; im Bearbeiten-Modus per Maus korrigierbar."""
+    FARBEN = {"KLAR": td.KLAR, "MILCHIG": td.MILCHIG, "BERNSTEIN": td.BERNSTEIN}
+
+    def __init__(self):
+        super().__init__()
+        self.koepfe = None
+        self.s = 1.0
+        self.bearbeitbar = False
+        self.werkzeug = "MILCHIG"
+        self.verlauf = []
+        self.geaendert = lambda: None
+        self._druck = None
+
+    def setze_kreise(self, koepfe, bild_breite_erg):
+        self.koepfe = koepfe
+        w = self.item.pixmap().width()
+        self.s = (w / bild_breite_erg) if (koepfe is not None and bild_breite_erg) else 1.0
+        self.verlauf = []
+        self.viewport().update()
+
+    def drawForeground(self, p, rect):
+        if not self.koepfe:
+            return
+        p.setRenderHint(QPainter.Antialiasing)
+        for k in self.koepfe:
+            if k.get("ign"):
+                stift = QPen(QColor(150, 150, 150, 200), 1.5, Qt.DashLine)
+            else:
+                stift = QPen(QColor(self.FARBEN.get(k.get("k"), td.MILCHIG)), 2.2)
+            stift.setCosmetic(True)
+            p.setPen(stift)
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(QPointF(k["x"] * self.s, k["y"] * self.s), k["r"] * self.s, k["r"] * self.s)
+
+    def _naechster(self, x, y):
+        best, bd = None, None
+        for i, k in enumerate(self.koepfe or []):
+            d = (k["x"] - x) ** 2 + (k["y"] - y) ** 2
+            g = max(k["r"] * 1.6, 12)
+            if d < g * g and (bd is None or d < bd):
+                best, bd = i, d
+        return best
+
+    def _typ_radius(self):
+        r = sorted(k["r"] for k in self.koepfe if not k.get("ign"))
+        return r[len(r) // 2] if r else 10.0
+
+    def _merke(self):
+        self.verlauf.append(json.loads(json.dumps(self.koepfe)))
+        self.verlauf = self.verlauf[-100:]
+
+    def rueckgaengig(self):
+        if self.verlauf:
+            self.koepfe[:] = self.verlauf.pop()
+            self.viewport().update()
+            self.geaendert()
+
+    def mousePressEvent(self, e):
+        self._druck = (e.position(), e.button())
+        super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        super().mouseReleaseEvent(e)
+        if not (self.bearbeitbar and self.koepfe is not None and self._druck):
+            return
+        start, knopf = self._druck
+        self._druck = None
+        if (e.position() - start).manhattanLength() > 5:
+            return  # war ein Verschieben des Bildes
+        pt = self.mapToScene(e.position().toPoint())
+        x, y = pt.x() / self.s, pt.y() / self.s
+        i = self._naechster(x, y)
+        if knopf == Qt.RightButton:
+            if i is None:
+                return
+            self._merke()
+            self.koepfe[i]["ign"] = not self.koepfe[i].get("ign")
+        elif i is not None:
+            k = self.koepfe[i]
+            self._merke()
+            if self.werkzeug == "ENTFERNEN":
+                k["ign"] = True
+            else:
+                if k.get("k") != self.werkzeug or k.get("ign"):
+                    k["kor"] = True
+                k["k"] = self.werkzeug
+                k["ign"] = False
+        else:
+            if self.werkzeug == "ENTFERNEN":
+                return
+            self._merke()
+            self.koepfe.append({"x": x, "y": y, "r": self._typ_radius(), "k": self.werkzeug, "ign": False,
+                                "f": [0.0] * 7, "messen": True, "kor": True, "neu": True})
+        self.viewport().update()
+        self.geaendert()
+
+    def wheelEvent(self, e):
+        if self.bearbeitbar and self.koepfe is not None and e.modifiers() & Qt.ShiftModifier:
+            d = e.angleDelta().y() or e.angleDelta().x()
+            pt = self.mapToScene(e.position().toPoint())
+            i = self._naechster(pt.x() / self.s, pt.y() / self.s)
+            if i is not None and d:
+                self._merke()
+                k = self.koepfe[i]
+                k["r"] = max(2.0, k["r"] * (1.08 if d > 0 else 1 / 1.08))
+                k["messen"] = True
+                self.viewport().update()
+                self.geaendert()
+            return
+        super().wheelEvent(e)
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Z and e.modifiers() & Qt.ControlModifier:
+            self.rueckgaengig()
+            return
+        tasten = {Qt.Key_1: "KLAR", Qt.Key_2: "MILCHIG", Qt.Key_3: "BERNSTEIN", Qt.Key_4: "ENTFERNEN"}
+        if self.bearbeitbar and e.key() in tasten:
+            self.werkzeug_gewaehlt(tasten[e.key()])
+            return
+        super().keyPressEvent(e)
+
+    def werkzeug_gewaehlt(self, w):
+        self.werkzeug = w
+
+
+def bilder_text(n):
+    return "1 bearbeitetes Bild" if n == 1 else f"{n} bearbeitete Bilder"
+
+
+def zusammenfassung(alt, neu):
+    um = entf = wieder = groesse = 0
+    for i, k in enumerate(neu):
+        if k.get("neu"):
+            continue
+        o = alt[i] if i < len(alt) else None
+        if not o:
+            continue
+        if k.get("ign") and not o.get("ign"):
+            entf += 1
+        elif not k.get("ign") and o.get("ign"):
+            wieder += 1
+        elif not k.get("ign") and k.get("k") != o.get("k"):
+            um += 1
+        if abs(k["r"] - o["r"]) > 0.01 and not k.get("ign"):
+            groesse += 1
+    nach = sum(1 for k in neu if k.get("neu") and not k.get("ign"))
+    teile = [f"{n} {t}" for n, t in ((um, "umgestuft"), (nach, "nachgetragen"), (entf, "entfernt"),
+                                     (wieder, "wiederhergestellt"), (groesse, "Größe geändert")) if n]
+    return ", ".join(teile)
+
+
 class MessungDialog(QDialog):
-    def __init__(self, eltern, stand, m):
-        super().__init__(eltern)
-        self.stand = stand
+    def __init__(self, fenster, m):
+        super().__init__(fenster)
+        self.fenster = fenster
         self.m = m
         z = td.zeit(m["zeit"])
         self.setWindowTitle(f"{m['pflanze']} – {z.strftime('%d.%m.%Y %H:%M')}")
-        self.resize(1100, 760)
+        self.resize(1150, 800)
         v = QVBoxLayout(self)
-        if m.get("typ") == "foto":
-            info = "📷 Foto"
-        else:
-            info = (f"<b>{m['n']} Köpfe</b> · <span style='color:{td.KLAR}'>klar {td.prozent(m, 'klar'):.0f} %</span>"
-                    f" · milchig {td.prozent(m, 'milchig'):.0f} %"
-                    f" · <span style='color:{td.BERNSTEIN}'>bernstein {td.prozent(m, 'bernstein'):.0f} %</span>")
-            if m.get("dichte", -1) > 0:
-                info += f" · {m['dichte']:.0f} Köpfe/mm²"
-            if m.get("kopfUm", -1) > 0:
-                info += f" · Kopf ⌀ {m['kopfUm']:.0f} µm"
-        if m.get("notiz"):
-            info += f"<br><i>{m['notiz']}</i>"
-        kopf = QLabel(info)
-        kopf.setTextFormat(Qt.RichText)
-        v.addWidget(kopf)
-        self.bild = ZoomBild()
+        self.kopf = QLabel()
+        self.kopf.setTextFormat(Qt.RichText)
+        v.addWidget(self.kopf)
+        # Werkzeugleiste (nur beim Bearbeiten)
+        self.leiste_bearb = QWidget()
+        wl = QHBoxLayout(self.leiste_bearb)
+        wl.setContentsMargins(0, 0, 0, 0)
+        self.werkzeuge = {}
+        for schl, text, farbe in (("KLAR", "1 klar", td.KLAR), ("MILCHIG", "2 milchig", td.MILCHIG),
+                                  ("BERNSTEIN", "3 bernstein", td.BERNSTEIN), ("ENTFERNEN", "4 entfernen", "#9DB09A")):
+            b = QPushButton(text)
+            b.setCheckable(True)
+            b.setStyleSheet(f"QPushButton:checked {{ border: 2px solid {farbe}; color: {farbe}; }}")
+            b.clicked.connect(lambda _=False, s=schl: self._werkzeug(s))
+            wl.addWidget(b)
+            self.werkzeuge[schl] = b
+        zur = QPushButton("↶ Rückgängig")
+        zur.clicked.connect(lambda: self.bild.rueckgaengig())
+        wl.addWidget(zur)
+        wl.addStretch(1)
+        self.zaehler = QLabel()
+        self.zaehler.setTextFormat(Qt.RichText)
+        wl.addWidget(self.zaehler)
+        abbr = QPushButton("✕ Abbrechen")
+        abbr.clicked.connect(self._abbrechen)
+        wl.addWidget(abbr)
+        spei = QPushButton("✓ Speichern")
+        spei.setObjectName("haupt")
+        spei.clicked.connect(self._speichern)
+        wl.addWidget(spei)
+        v.addWidget(self.leiste_bearb)
+        self.hilfe = zweit("Klick auf Kreis = Werkzeug anwenden · Klick daneben = Kopf nachtragen · Rechtsklick = entfernen/wiederherstellen · "
+                           "Shift+Mausrad über Kreis = Größe · Mausrad = Zoom · Ziehen = verschieben · Tasten 1–4 = Werkzeug · Strg+Z")
+        v.addWidget(self.hilfe)
+        self.bild = KreisBild()
+        self.bild.geaendert = self._zaehle
+        self.bild.werkzeug_gewaehlt = self._werkzeug
         v.addWidget(self.bild, 1)
         unten = QHBoxLayout()
+        self.text = zweit()
+        unten.addWidget(self.text, 1)
+        self.verwerfen = QPushButton("Änderung verwerfen")
+        self.verwerfen.clicked.connect(self._verwerfen)
+        unten.addWidget(self.verwerfen)
         self.original = QPushButton("Original zeigen")
         self.original.setCheckable(True)
         self.original.toggled.connect(lambda _: self.zeige(self.index))
-        self.text = zweit()
-        unten.addWidget(self.text, 1)
         unten.addWidget(self.original)
+        self.bearbeiten = QPushButton("✎ Kreise bearbeiten")
+        self.bearbeiten.clicked.connect(self._starte_bearbeiten)
+        unten.addWidget(self.bearbeiten)
         v.addLayout(unten)
         self.leiste = QListWidget()
         self.leiste.setViewMode(QListWidget.IconMode)
@@ -590,7 +770,7 @@ class MessungDialog(QDialog):
         v.addWidget(self.leiste)
         self.paare = td.bild_paare(m)
         for i, (mk, orig) in enumerate(self.paare):
-            pfad = ab.bildpfad(stand, mk) or ab.bildpfad(stand, orig)
+            pfad = ab.bildpfad(self.stand, mk) or ab.bildpfad(self.stand, orig)
             it = QListWidgetItem(f"Bild {i + 1}")
             px = vorschau(pfad, 110)
             if px:
@@ -598,33 +778,162 @@ class MessungDialog(QDialog):
             self.leiste.addItem(it)
         self.leiste.setVisible(len(self.paare) > 1)
         self.index = 0
+        self.im_bearbeiten = False
+        self._modus(False)
         self.leiste.setCurrentRow(0)
         self.zeige(0)
+
+    @property
+    def stand(self):
+        return self.fenster.stand
+
+    def _messung(self):
+        return next((x for x in self.stand.get("messungen", []) if x["id"] == self.m["id"]), self.m)
+
+    def _kopfzeile(self):
+        m = self._messung()
+        if m.get("typ") == "foto":
+            info = "📷 Foto"
+        else:
+            info = (f"<b>{m['n']} Köpfe</b> · <span style='color:{td.KLAR}'>klar {td.prozent(m, 'klar'):.0f} %</span>"
+                    f" · milchig {td.prozent(m, 'milchig'):.0f} %"
+                    f" · <span style='color:{td.BERNSTEIN}'>bernstein {td.prozent(m, 'bernstein'):.0f} %</span>")
+            if m.get("dichte", -1) > 0:
+                info += f" · {m['dichte']:.0f} Köpfe/mm²"
+            if m.get("kopfUm", -1) > 0:
+                info += f" · Kopf ⌀ {m['kopfUm']:.0f} µm"
+            if m.get("_offen"):
+                info += f" &nbsp; <span style='color:{td.AKZENT}'>✎ {bilder_text(m['_offen'])} – noch nicht abgeglichen</span>"
+        if m.get("notiz"):
+            info += f"<br><i>{m['notiz']}</i>"
+        self.kopf.setText(info)
+
+    def _erg_name(self, i, roh=False):
+        m = self.fenster.roh_messung(self.m["id"]) if roh else self._messung()
+        e = (m or {}).get("ergebnisse") or []
+        return e[i] if i < len(e) else ""
+
+    def _ergebnis(self, i):
+        n = self._erg_name(i)
+        return self.stand.get("ergebnisse", {}).get(n) if n else None
+
+    def _quelle(self, i):
+        mk, orig = self.paare[i]
+        return ab.bildpfad(self.stand, orig) or ab.bildpfad(self.stand, mk)
+
+    def _modus(self, an):
+        self.im_bearbeiten = an
+        self.leiste_bearb.setVisible(an)
+        self.hilfe.setVisible(an)
+        self.bild.bearbeitbar = an
+        self.leiste.setEnabled(not an)
+        for w in (self.original, self.bearbeiten, self.verwerfen):
+            w.setVisible(not an)
+        if an:
+            self._werkzeug(self.bild.werkzeug)
+            self.bild.setFocus()
+
+    def _werkzeug(self, w):
+        self.bild.werkzeug = w
+        for s, b in self.werkzeuge.items():
+            b.setChecked(s == w)
+
+    def _zaehle(self):
+        z = td.zaehle({"koepfe": self.bild.koepfe})
+        n = z["n"] or 1
+        self.zaehler.setText(f"{z['n']} Köpfe · <span style='color:{td.KLAR}'>{100 * z['klar'] / n:.0f}</span> / "
+                             f"{100 * z['milchig'] / n:.0f} / <span style='color:{td.BERNSTEIN}'>{100 * z['bernstein'] / n:.0f} %</span>")
 
     def zeige(self, i):
         if i < 0 or i >= len(self.paare):
             return
         self.index = i
+        self._kopfzeile()
         mk, orig = self.paare[i]
         hat_orig = bool(ab.bildpfad(self.stand, orig))
-        self.original.setVisible(hat_orig and bool(mk))
-        pfad = ab.bildpfad(self.stand, orig) if (self.original.isChecked() and hat_orig) else (
-            ab.bildpfad(self.stand, mk) or ab.bildpfad(self.stand, orig))
-        self.bild.zeige(pfad)
+        offen = self._erg_name(i).endswith("#pc")
+        erg = self._ergebnis(i)
+        self.bearbeiten.setVisible(bool(erg) and bool(self._quelle(i)))
+        self.verwerfen.setVisible(offen)
+        self.original.setVisible(hat_orig and bool(mk) and not offen)
+        if offen:
+            # noch nicht übertragen: Original mit den am PC bearbeiteten Kreisen zeigen
+            pfad = self._quelle(i)
+            self.bild.zeige(pfad)
+            self.bild.setze_kreise(json.loads(json.dumps(erg["koepfe"])), erg.get("b"))
+        else:
+            pfad = ab.bildpfad(self.stand, orig) if (self.original.isChecked() and hat_orig) else (
+                ab.bildpfad(self.stand, mk) or ab.bildpfad(self.stand, orig))
+            self.bild.zeige(pfad)
+            self.bild.setze_kreise(None, 0)
         t = f"Bild {i + 1}/{len(self.paare)}"
-        erg = (self.m.get("ergebnisse") or [])
-        if i < len(erg) and erg[i]:
-            e = self.stand.get("ergebnisse", {}).get(erg[i])
-            if e:
-                k = [x for x in e.get("koepfe", []) if not x.get("ign")]
-                n = len(k)
-                if n:
-                    z = {kl: sum(1 for x in k if x.get("k") == kl) for kl in ("KLAR", "MILCHIG", "BERNSTEIN")}
-                    t += (f" · {n} Köpfe: klar {100 * z['KLAR'] / n:.0f} % · milchig {100 * z['MILCHIG'] / n:.0f} %"
-                          f" · bernstein {100 * z['BERNSTEIN'] / n:.0f} %")
+        if erg:
+            z = td.zaehle(erg)
+            n = z["n"]
+            if n:
+                t += (f" · {n} Köpfe: klar {100 * z['klar'] / n:.0f} % · milchig {100 * z['milchig'] / n:.0f} %"
+                      f" · bernstein {100 * z['bernstein'] / n:.0f} %")
+        elif self.m.get("typ") != "foto":
+            t += " · keine gespeicherte Erkennung (am Handy einmal öffnen, dann abgleichen)"
+        if offen:
+            t += " · ✎ am PC bearbeitet"
         if not pfad:
             t += " · Bild fehlt (noch nicht abgeglichen?)"
-        self.text.setText(t + "   ·   Mausrad = Zoom, Doppelklick = einpassen")
+        self.text.setText(t)
+
+    def _starte_bearbeiten(self):
+        erg = self._ergebnis(self.index)
+        q = self._quelle(self.index)
+        if not erg or not q:
+            return
+        self._vorher = json.loads(json.dumps(erg["koepfe"]))
+        self._roh_vorher = json.loads(json.dumps(
+            self.fenster.roh.get("ergebnisse", {}).get(self._erg_name(self.index, roh=True), erg)["koepfe"]))
+        self._erg_rahmen = {k: erg.get(k) for k in ("b", "h", "scharf")}
+        self.bild.zeige(q)
+        self.bild.setze_kreise(json.loads(json.dumps(erg["koepfe"])), erg.get("b"))
+        self._modus(True)
+        self._zaehle()
+
+    def _abbrechen(self):
+        if self.bild.koepfe != self._vorher and QMessageBox.question(
+                self, "Abbrechen", "Änderungen an diesem Bild verwerfen?") != QMessageBox.Yes:
+            return
+        self._modus(False)
+        self.zeige(self.index)
+
+    def _speichern(self):
+        neu = self.bild.koepfe
+        if neu == self._vorher:
+            self._modus(False)
+            self.zeige(self.index)
+            return
+        text = zusammenfassung(self._roh_vorher, neu) or "geändert"
+        ergebnis = dict(self._erg_rahmen)
+        ergebnis["koepfe"] = neu
+        ab.aenderung_merken(self.fenster.roh, self.m["id"], self.index, ergebnis, text)
+        self.fenster.neu_anzeigen()
+        self._modus(False)
+        self.zeige(self.index)
+
+    def _verwerfen(self):
+        if QMessageBox.question(self, "Verwerfen", "Die am PC gemachten Änderungen an diesem Bild verwerfen?") == QMessageBox.Yes:
+            ab.aenderung_verwerfen(self.m["id"], self.index)
+            self.fenster.neu_anzeigen()
+            self.zeige(self.index)
+
+    def closeEvent(self, e):
+        if self.im_bearbeiten and self.bild.koepfe != self._vorher and QMessageBox.question(
+                self, "Schließen", "Ungespeicherte Änderungen verwerfen?") != QMessageBox.Yes:
+            e.ignore()
+            return
+        super().closeEvent(e)
+
+    def reject(self):
+        if self.im_bearbeiten:
+            self._abbrechen()
+            return
+        super().reject()
 
 
 class AuswertungSeite(QWidget):
@@ -698,6 +1007,8 @@ class AuswertungSeite(QWidget):
                          f" · bernstein {td.prozent(m, 'bernstein'):.0f} %" + (f" · {n_bilder} Bilder" if n_bilder > 1 else ""))
                 if m.get("dichte", -1) > 0:
                     zeile += f" · {m['dichte']:.0f}/mm²"
+                if m.get("_offen"):
+                    zeile += f"  ✎ {m['_offen']} am PC bearbeitet"
             it = QListWidgetItem(f"{kopf}\n{zeile}")
             it.setData(Qt.UserRole, m)
             px = vorschau(ab.bildpfad(self.stand, m.get("bild")) or ab.bildpfad(self.stand, m.get("original")), 72)
@@ -706,7 +1017,7 @@ class AuswertungSeite(QWidget):
             self.liste.addItem(it)
 
     def oeffne(self, m):
-        MessungDialog(self, self.stand, m).exec()
+        MessungDialog(self.window(), m).exec()
 
 
 # ---------------------------------------------------------------- Überwachung
@@ -933,7 +1244,15 @@ class Hauptfenster(QMainWindow):
         self.tabs.addTab(self.ueberwachung, "🌡 Überwachung")
         v.addWidget(self.tabs, 1)
         self.setCentralWidget(w)
-        self.stand = ab.stand_laden()
+        self.roh = ab.stand_laden()
+        self.stand = td.mit_aenderungen(self.roh, ab.aenderungen_laden())
+        self.zeige()
+
+    def roh_messung(self, mid):
+        return next((x for x in (self.roh or {}).get("messungen", []) if x["id"] == mid), None)
+
+    def neu_anzeigen(self):
+        self.stand = td.mit_aenderungen(self.roh, ab.aenderungen_laden())
         self.zeige()
 
     def zeige(self):
@@ -947,7 +1266,11 @@ class Hauptfenster(QMainWindow):
             self.status.setText("Gekoppelt. Am Handy „PC-Abgleich“ öffnen und „Abgleichen“ drücken.")
         else:
             z = dt.datetime.fromtimestamp(s.get("_abgleich", 0))
-            self.status.setText(f"Stand vom {z.strftime('%d.%m.%Y %H:%M')} · {s.get('geraet', '')}")
+            t = f"Stand vom {z.strftime('%d.%m.%Y %H:%M')} · {s.get('geraet', '')}"
+            n = len(ab.aenderungen_laden())
+            if n:
+                t += f" · ✎ {bilder_text(n)} – noch nicht abgeglichen"
+            self.status.setText(t)
 
     def koppeln(self):
         d = KoppelDialog(self)
@@ -997,11 +1320,18 @@ class Hauptfenster(QMainWindow):
         im_hintergrund(self, arbeit, self._fertig, self._fehler, self.status.setText)
 
     def _fertig(self, r):
-        neu, stand = r
-        self.stand = stand
+        neu, stand, bericht = r
+        self.roh = stand
+        _vorschau.clear()
         self.abgleich.setEnabled(True)
-        self.zeige()
-        self.status.setText(self.status.text() + f" · {neu} neue Bilder")
+        self.neu_anzeigen()
+        self.status.setText(self.status.text() + f" · {neu} neue/geänderte Bilder")
+        if bericht:
+            namen = {"uebernommen": "übernommen", "abgelehnt": "am Handy abgelehnt",
+                     "konflikt": "nicht übernommen (am Handy inzwischen geändert)", "ungueltig": "ungültig",
+                     "fehler": "fehlgeschlagen – wird beim nächsten Abgleich erneut gesendet"}
+            QMessageBox.information(self, "Bearbeitete Bilder",
+                                    "\n".join(f"{n} {namen.get(k, k)}" for k, n in bericht.items()))
 
     def _fehler(self, e):
         self.abgleich.setEnabled(True)

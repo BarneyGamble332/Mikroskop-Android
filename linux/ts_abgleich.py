@@ -1,7 +1,8 @@
 """Abgleich mit dem Handy (TrichomScope, Bildschirm „PC-Abgleich“).
 
 Verbindung: TLS, Zertifikat des Handys wird bei der Kopplung gemerkt (Fingerabdruck) und vor jeder
-Anfrage geprüft. Zugriff nur mit dem bei der Kopplung vereinbarten Token. Nur lesend.
+Anfrage geprüft. Zugriff nur mit dem bei der Kopplung vereinbarten Token.
+Rückweg: am PC bearbeitete Erkennungen werden beim Abgleich gesendet; das Handy fragt vor der Übernahme.
 """
 import hashlib
 import http.client
@@ -122,11 +123,15 @@ class Verbindung:
         self.zert = zert
         return c
 
-    def hole(self, pfad: str, ziel=None, zeitlimit=30, fortschritt=None):
+    def hole(self, pfad: str, ziel=None, zeitlimit=30, fortschritt=None, daten: bytes | None = None):
         c = self._verbinde(zeitlimit)
         try:
             kopf = {"X-Token": self.token} if self.token else {}
-            c.request("GET", pfad, headers=kopf)
+            if daten is not None:
+                kopf["Content-Type"] = "application/json"
+                c.request("POST", pfad, body=daten, headers=kopf)
+            else:
+                c.request("GET", pfad, headers=kopf)
             r = c.getresponse()
             if r.status == 401:
                 raise AbgleichFehler("Dieser PC ist am Handy nicht (mehr) gekoppelt – bitte neu koppeln.")
@@ -189,6 +194,60 @@ def koppeln_ende(v: Verbindung, token: bytes, fp: str, adresse: str, geraet: str
     return k
 
 
+# ---------------------------------------------------------------- am PC bearbeitete Erkennungen
+def _aend_datei():
+    return DATEN / ".daten" / "aenderungen.json"
+
+
+def aenderungen_laden():
+    try:
+        return json.loads(_aend_datei().read_text())
+    except Exception:
+        return {}
+
+
+def aenderungen_speichern(a):
+    _aend_datei().parent.mkdir(parents=True, exist_ok=True)
+    tmp = _aend_datei().with_suffix(".tmp")
+    tmp.write_text(json.dumps(a))
+    tmp.replace(_aend_datei())
+
+
+def aenderung_merken(stand, messung_id, index, ergebnis, zusammenfassung):
+    m = next((x for x in stand.get("messungen", []) if x["id"] == messung_id), None)
+    name = (m.get("ergebnisse") or [""] * (index + 1))[index] if m else ""
+    a = aenderungen_laden()
+    schl = f"{messung_id}_{index}"
+    basis = a.get(schl, {}).get("basis") or stand.get("ergebnisHashes", {}).get(name, "")
+    a[schl] = {"messung": messung_id, "index": index, "basis": basis, "ergebnis": ergebnis,
+               "zusammenfassung": zusammenfassung, "name": name, "zeit": time.time()}
+    aenderungen_speichern(a)
+
+
+def aenderung_verwerfen(messung_id, index):
+    a = aenderungen_laden()
+    a.pop(f"{messung_id}_{index}", None)
+    aenderungen_speichern(a)
+
+
+def _sende_aenderungen(v, fortschritt):
+    a = aenderungen_laden()
+    if not a:
+        return None
+    fortschritt(f"Sende {len(a)} bearbeitete Bilder – bitte am Handy bestätigen …")
+    daten = json.dumps({"aenderungen": [{k: x[k] for k in ("messung", "index", "basis", "ergebnis", "zusammenfassung")}
+                                        for x in a.values()]}).encode()
+    antwort = v.json("/v1/aenderungen", daten=daten, zeitlimit=240)
+    bericht = {}
+    for r in antwort.get("ergebnis", []):
+        st = r.get("status")
+        bericht[st] = bericht.get(st, 0) + 1
+        if st != "fehler":  # übernommen, abgelehnt, Konflikt, ungültig: erledigt; Fehler: später erneut
+            a.pop(f"{r['messung']}_{r['index']}", None)
+    aenderungen_speichern(a)
+    return bericht
+
+
 # ---------------------------------------------------------------- Abgleich
 def sicherer_name(s: str) -> str:
     s = "".join(ch if (ch.isalnum() or ch in " ._-()") else "_" for ch in s).strip(" .")
@@ -196,9 +255,11 @@ def sicherer_name(s: str) -> str:
 
 
 def abgleichen(k, adresse=None, fortschritt=lambda t: None):
-    """Holt den Datenstand und alle noch fehlenden Bilder. Gibt (neue_bilder, stand) zurück."""
+    """Sendet bearbeitete Erkennungen, holt dann Datenstand und fehlende/geänderte Bilder.
+    Gibt (neue_bilder, stand, bericht) zurück."""
     adresse = adresse or k["adresse"]
     v = Verbindung(adresse, k["fingerabdruck"], k["token"])
+    bericht = _sende_aenderungen(v, fortschritt)
     fortschritt("Hole Datenstand …")
     stand = v.json("/v1/stand", zeitlimit=60)
     bilder = DATEN / "Bilder"
@@ -210,6 +271,11 @@ def abgleichen(k, adresse=None, fortschritt=lambda t: None):
         karte = json.loads(karte_f.read_text())
     except Exception:
         karte = {}
+    vers_f = intern / "versionen.json"
+    try:
+        versionen = json.loads(vers_f.read_text())
+    except Exception:
+        versionen = {}
     neu = 0
     dateien = stand.get("dateien", [])
     fehlend = []
@@ -224,15 +290,21 @@ def abgleichen(k, adresse=None, fortschritt=lambda t: None):
                 rel = f"{ordner}/{stamm or name}_{d['id'][:6]}{punkt}{end if stamm else ''}"
             karte[d["id"]] = rel
         p = bilder / rel
-        if not p.exists() or (d.get("groesse") and p.stat().st_size != d["groesse"]):
+        if not p.exists() or (d.get("groesse") and p.stat().st_size != d["groesse"]) or \
+                (d.get("v") and versionen.get(d["id"]) != d["v"]):
             fehlend.append((d, p))
     for i, (d, p) in enumerate(fehlend, 1):
         p.parent.mkdir(parents=True, exist_ok=True)
         fortschritt(f"Bild {i}/{len(fehlend)}: {d['name']}")
         v.hole(f"/v1/datei?id={d['id']}", ziel=p, zeitlimit=60)
         neu += 1
+        versionen[d["id"]] = d.get("v")
         karte_f.write_text(json.dumps(karte))
+        vers_f.write_text(json.dumps(versionen))
+    for d in dateien:
+        versionen.setdefault(d["id"], d.get("v"))
     karte_f.write_text(json.dumps(karte))
+    vers_f.write_text(json.dumps(versionen))
     stand["_pfade"] = karte
     stand["_abgleich"] = time.time()
     stand["_adresse"] = adresse
@@ -242,7 +314,7 @@ def abgleichen(k, adresse=None, fortschritt=lambda t: None):
     if adresse != k.get("adresse"):
         k["adresse"] = adresse
         kopplung_speichern(k)
-    return neu, stand
+    return neu, stand, bericht
 
 
 def stand_laden():
