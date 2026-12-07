@@ -85,6 +85,7 @@ class PcAbgleichActivity : AppCompatActivity() {
     }
 
     private lateinit var rueckgaengig: Button
+    @Volatile private var dialog: AlertDialog? = null
 
     private fun zeigeRueckgaengig() {
         val l = PcUebernahme.letzteUebernahme(this)
@@ -108,9 +109,12 @@ class PcAbgleichActivity : AppCompatActivity() {
                 b.setPositiveButton("Ohne Konflikte") { _, _ -> wahl.set(1); fertig.countDown() }
                 b.setNeutralButton("Alle (PC gewinnt)") { _, _ -> wahl.set(2); fertig.countDown() }
             } else b.setPositiveButton("Übernehmen") { _, _ -> wahl.set(2); fertig.countDown() }
-            b.show()
+            dialog = b.show()
         }
-        fertig.await(120, TimeUnit.SECONDS)
+        if (!fertig.await(120, TimeUnit.SECONDS)) {
+            runOnUiThread { runCatching { dialog?.dismiss() } }
+            return -1   // keine Antwort: Änderungen bleiben am PC
+        }
         return wahl.get()
     }
 

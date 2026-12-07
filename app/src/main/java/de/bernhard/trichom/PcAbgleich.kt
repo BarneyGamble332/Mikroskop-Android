@@ -249,6 +249,7 @@ object PcAbgleich {
                 val gueltig = liste.filter { it.gueltig }
                 fragtGerade = true
                 val wahl = try { if (gueltig.isEmpty()) 0 else entscheide(pc.name, gueltig.map { it.beschreibung }, gueltig.count { it.konflikt }) } finally { fragtGerade = false }
+                if (wahl < 0) { antworte(aus, 408, "Keine Bestätigung am Handy – die Änderungen bleiben am PC gespeichert"); return }
                 val stapel = JSONArray()
                 val erg = JSONArray()
                 for (a in liste) {
