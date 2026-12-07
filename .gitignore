@@ -3,3 +3,8 @@ build/
 local.properties
 .idea/
 *.iml
+linux/__pycache__/
+linux/dist/
+linux/build/
+linux/*.spec
+linux/app_symbol.png

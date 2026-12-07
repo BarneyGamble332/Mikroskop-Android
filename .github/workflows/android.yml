@@ -63,3 +63,30 @@ jobs:
           gh release delete apk-latest --yes --cleanup-tag || true
           gh release create apk-latest TrichomScope.apk --title "TrichomScope (Android)" \
             --notes "Neueste Android-App (Build ${{ github.run_number }}). Datei TrichomScope.apk laden und installieren."
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Linux-Version bauen
+        working-directory: linux
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libxcb-cursor0 libegl1
+          pip install -r anforderungen.txt pyinstaller
+          cp ../icon/app_symbol_1024.png app_symbol.png
+          python -c "from PySide6.QtGui import QImage; from PySide6.QtCore import Qt; QImage('app_symbol.png').scaled(256,256,Qt.KeepAspectRatio,Qt.SmoothTransformation).save('trichomscope.png')"
+          pyinstaller --onefile --windowed --name TrichomScope --add-data app_symbol.png:. \
+            --collect-submodules zeroconf --exclude-module tkinter trichomscope.py
+          mkdir -p paket/TrichomScope
+          cp dist/TrichomScope trichomscope.png installieren.sh LIESMICH.md paket/TrichomScope/
+          tar -C paket -czf TrichomScope-Linux.tar.gz TrichomScope
+      - name: Linux-Version als Download bereitstellen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete linux-latest --yes --cleanup-tag || true
+          gh release create linux-latest linux/TrichomScope-Linux.tar.gz --title "TrichomScope für Linux" \
+            --notes "Linux-Version (Build ${{ github.run_number }}). TrichomScope-Linux.tar.gz entpacken und ./installieren.sh ausführen."

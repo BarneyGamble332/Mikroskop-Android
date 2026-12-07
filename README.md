@@ -108,3 +108,7 @@ Kotlin, Android 8+ · eigener Treiber für „Geek szitman supercamera“-Mikros
 **Raumthermometer (Govee)**: TrichomScope Mini liest ein Govee-Thermo-Hygrometer (z. B. H5075) passiv per Bluetooth
 im Temperatur-Intervall mit (ohne Kopplung/Govee-Konto). Auf dem Mini „🌡 Govee-Thermometer suchen / wählen“;
 Standort und Bluetooth müssen eingeschaltet sein. Die Hauptapp zeigt Temperatur, Luftfeuchte und VPD samt Verlauf.
+
+**Linux-Version** (`linux/`): zeigt alle Daten der App am PC. Abgleich per Knopf, verschlüsselt (TLS mit bei der
+Kopplung festgelegtem Zertifikat, Kopplung per 6-stelligem Code), nur solange am Handy ⚙ → „💻 PC-Abgleich“ offen ist.
+Download: Release `linux-latest` → `TrichomScope-Linux.tar.gz`, entpacken, `./installieren.sh`.

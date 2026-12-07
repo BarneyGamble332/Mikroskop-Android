@@ -83,6 +83,12 @@ class EinstellungenActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, an -> p = p.copy(schaerfeFilter = an); Einstellungen.speichere(this@EinstellungenActivity, p) }
         })
 
+        // PC-Abgleich (Linux)
+        inhalt.addView(Button(this).apply {
+            this.text = "💻 PC-Abgleich (Linux)"
+            setOnClickListener { startActivity(android.content.Intent(this@EinstellungenActivity, PcAbgleichActivity::class.java)) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad })
+
         // Speicherort
         inhalt.addView(TextView(this).apply {
             this.text = "📁 Speicherort der Bilder"; textSize = 16f; setTextColor(text); setPadding(0, pad * 2, 0, 0)

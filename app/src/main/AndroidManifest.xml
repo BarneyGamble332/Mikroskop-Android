@@ -25,6 +25,7 @@
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.Trichom">
 
+        <activity android:name=".PcAbgleichActivity" android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
