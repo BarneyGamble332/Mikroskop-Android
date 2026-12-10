@@ -76,6 +76,23 @@ class MainActivity : AppCompatActivity() {
         bildText = TextView(this).apply { textSize = 13f; setTextColor(text2) }
         inhalt.addView(bildText)
 
+        // Verlauf Temperatur / Luftfeuchte
+        inhalt.addView(TextView(this).apply { this.text = "Verlauf"; textSize = 17f; setTextColor(text); setPadding(0, pad, 0, 0) })
+        val zeitraum = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val knoepfe = listOf(1 to "24 h", 7 to "7 Tage", 30 to "30 Tage").map { (t, n) ->
+            Button(this).apply {
+                this.text = n
+                setOnClickListener { verlaufTage = t; zeigeVerlauf() }
+                zeitraum.addView(this, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            } to t
+        }
+        verlaufKnoepfe = knoepfe
+        inhalt.addView(zeitraum)
+        verlauf = VerlaufDiagramm(this)
+        inhalt.addView(verlauf, LinearLayout.LayoutParams(MATCH_PARENT, (200 * d).toInt()))
+        verlaufText = TextView(this).apply { textSize = 13f; setTextColor(text2) }
+        inhalt.addView(verlaufText)
+
         // Fotozeiten
         inhalt.addView(TextView(this).apply { this.text = "Fotozeiten"; textSize = 17f; setTextColor(text); setPadding(0, pad, 0, 0) })
         inhalt.addView(TextView(this).apply {
@@ -152,7 +169,32 @@ class MainActivity : AppCompatActivity() {
         override fun run() { zeigeStatus(); h.postDelayed(this, 4000) }
     }
 
+    private lateinit var verlauf: VerlaufDiagramm
+    private lateinit var verlaufText: TextView
+    private var verlaufKnoepfe: List<Pair<Button, Int>> = emptyList()
+    private var verlaufTage = 1
+    private var verlaufGelesen = 0L
+
+    private fun zeigeVerlauf() {
+        verlaufGelesen = System.currentTimeMillis()
+        val alle = MiniSpeicher.temperaturen(this, System.currentTimeMillis() - 31 * 86_400_000L)
+        verlauf.zeige(alle, verlaufTage)
+        verlaufKnoepfe.forEach { (b, t) -> b.alpha = if (t == verlaufTage) 1f else 0.5f }
+        val start = System.currentTimeMillis() - verlaufTage * 86_400_000L
+        val raum = alle.filter { it.zeit >= start && it.quelle == "govee" }
+        val basis = raum.ifEmpty { alle.filter { it.zeit >= start } }
+        verlaufText.text = if (basis.isEmpty()) "" else buildString {
+            append("Orange = Temperatur" + (if (raum.isEmpty()) " (Akku)" else "") + ", blau = Luftfeuchte\n")
+            append("Zeitraum: %.1f–%.1f °C".format(basis.minOf { it.temp }, basis.maxOf { it.temp }))
+            val f = basis.mapNotNull { it.feuchte }
+            if (f.isNotEmpty()) append(" · %.0f–%.0f %%".format(f.min(), f.max()))
+            append(" · ${basis.size} Messwerte")
+        }
+    }
+
     private fun zeigeStatus() {
+        // Verlauf höchstens jede Minute neu einlesen (die Datei kann groß werden)
+        if (::verlauf.isInitialized && System.currentTimeMillis() - verlaufGelesen > 60_000) zeigeVerlauf()
         val l = UeberwachungsDienst.laeuft
         val t = MiniSpeicher.letzteTemperatur(this)
         status.text = buildString {
