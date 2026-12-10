@@ -48,6 +48,8 @@ data class PflanzeInfo(
     val kuerzel: String = "",
     /** allgemeine Notiz: Züchter, Samen oder Steckling, Herkunft … */
     val beschreibung: String = "",
+    /** Sorte aus dem Sortenkatalog (leer = am Namen erkennen, "-" = keine) */
+    val sorte: String = "",
 ) {
     fun beginn(p: Phase) = when (p) {
         Phase.WACHSTUM -> wachstum; Phase.BLUETE -> bluete
@@ -67,6 +69,7 @@ data class PflanzeInfo(
         put("name", name)
         if (kuerzel.isNotBlank()) put("kuerzel", kuerzel)
         if (beschreibung.isNotBlank()) put("beschreibung", beschreibung)
+        if (sorte.isNotBlank()) put("sorte", sorte)
         wachstum?.let { put("wachstum", it.toString()) }
         bluete?.let { put("bluete", it.toString()) }
         trocknung?.let { put("trocknung", it.toString()) }
@@ -82,6 +85,7 @@ data class PflanzeInfo(
                 ?: emptyList(),
             o.optString("kuerzel"),
             o.optString("beschreibung"),
+            o.optString("sorte"),
         )
     }
 }

@@ -127,6 +127,21 @@ class PflanzeActivity : AppCompatActivity() {
             textSize = 16f; setTextColor(heute?.first?.farbe ?: text2); setPadding(0, pad / 4, 0, pad / 2)
         })
 
+        // ---- Sortenkarten: Grundkarte + eine Karte je eigenem Foto (wischen)
+        val karten = Kartenstapel.karten(this, p)
+        val zaehler = TextView(this).apply { textSize = 12f; setTextColor(text2); gravity = android.view.Gravity.CENTER }
+        val stapel = KartenStapelView(this).apply {
+            beimWechsel = { i, n ->
+                zaehler.text = if (n <= 1) "Noch keine eigenen Fotos – jedes Foto der Pflanze wird eine neue Karte"
+                    else "Karte ${i + 1} von $n · wischen zum Blättern" + (if (i == 0) " · lange drücken = Sorte wählen" else "")
+            }
+            beimLangDruck = { k -> if (k is Karte.Grund) sorteWaehlen(p) }
+            setze(karten, kartenIndex.coerceAtMost(karten.size - 1))
+        }
+        kartenStapel = stapel
+        inhalt.addView(stapel, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad / 2 })
+        inhalt.addView(zaehler, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = pad / 2 })
+
         // ---- allgemeine Notiz (Züchter, Samen/Steckling …)
         inhalt.addView(TextView(this).apply {
             this.text = if (p.beschreibung.isNotBlank()) "📋 ${p.beschreibung}   ✎" else "📋 Allgemeine Notiz hinzufügen (Züchter, Samen oder Steckling …)  ✎"
@@ -268,6 +283,24 @@ class PflanzeActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad })
 
         setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(inhalt) })
+    }
+
+    private var kartenStapel: KartenStapelView? = null
+    private var kartenIndex = 0
+
+    override fun onPause() { kartenIndex = kartenStapel?.index ?: 0; super.onPause() }
+
+    private fun sorteWaehlen(p: PflanzeInfo) {
+        val namen = Sortenkatalog.alle.map { "${it.name} (${it.zuechter})" } + listOf("Am Namen erkennen", "Keine Sorte")
+        AlertDialog.Builder(this).setTitle("Sorte für „${p.name}“")
+            .setItems(namen.toTypedArray()) { _, i ->
+                val s = when {
+                    i < Sortenkatalog.alle.size -> Sortenkatalog.alle[i].id
+                    i == Sortenkatalog.alle.size -> ""
+                    else -> "-"
+                }
+                Pflanzen.aendere(this, p.copy(sorte = s)); kartenIndex = 0; aufbauen()
+            }.show()
     }
 
     private fun setzePhase(ph: Phase, datum: LocalDate?) {
