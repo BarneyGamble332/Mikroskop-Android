@@ -73,6 +73,13 @@ class TempDiagramm(ctx: Context) : View(ctx) {
             vor = m
         }
         c.drawPath(p, linie)
+        // einzelne Werte (ohne Nachbarn) als Punkt zeigen, sonst wären sie unsichtbar
+        val punkt = Paint(linie).apply { style = Paint.Style.FILL }
+        for ((i, m) in sicht.withIndex()) {
+            val links = i > 0 && m.zeit - sicht[i - 1].zeit <= 2 * 3_600_000L
+            val rechts = i < sicht.size - 1 && sicht[i + 1].zeit - m.zeit <= 2 * 3_600_000L
+            if (!links && !rechts) c.drawCircle(x(m.zeit), y(m.temp), 3 * d, punkt)
+        }
         if (mitFeuchte) {
             // Luftfeuchte 0–100 % auf der rechten Achse
             fun yf(v: Float) = u - (u - o) * v / 100f

@@ -152,12 +152,13 @@ object Growroom {
     fun abgleichen(ctx: Context, adresse: String, fortschritt: (String) -> Unit): Pair<Int, Int> {
         // Temperaturen
         val bekannt = temperaturen(ctx)
-        val seit = bekannt.lastOrNull()?.zeit ?: 0L
+        // etwas Überlappung (Werte können leicht verzögert gespeichert werden); Doppelte werden aussortiert
+        val seit = ((bekannt.maxOfOrNull { it.zeit } ?: 0L) - 3_600_000L).coerceAtLeast(0L)
         val a = JSONArray(String(hole(adresse, "/temperaturen?seit=$seit")))
         val neueTemp = (0 until a.length()).map { i ->
             a.getJSONArray(i).let { Messwert(it.getLong(0), it.getDouble(1).toFloat(), it.optString(2, "akku"),
                 if (it.length() > 3) it.getDouble(3).toFloat() else null) }
-        }
+        }.let { l -> val da = bekannt.filter { it.zeit >= seit }.map { it.zeit to it.quelle }.toHashSet(); l.filter { (it.zeit to it.quelle) !in da } }
         if (neueTemp.isNotEmpty()) tempDatei(ctx).appendText(neueTemp.joinToString("") {
             "${it.zeit};${it.temp};${it.quelle}" + (it.feuchte?.let { f -> ";$f" } ?: "") + "\n"
         })

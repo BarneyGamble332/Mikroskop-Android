@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
@@ -95,7 +96,13 @@ object Govee {
             override fun onScanFailed(code: Int) { main.post { ende() } }
         }
         val einst = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-        val ok = runCatching { scanner.startScan(null, einst, cb) }.isSuccess
+        // Wichtig: ohne Filter liefert Android bei ausgeschaltetem Bildschirm keine Ergebnisse
+        val filter = if (gewaehlt.isNotBlank()) listOf(ScanFilter.Builder().setDeviceAddress(gewaehlt.uppercase()).build())
+            else listOf(
+                ScanFilter.Builder().setManufacturerData(0xEC88, ByteArray(0)).build(),
+                ScanFilter.Builder().setManufacturerData(0x0001, ByteArray(0)).build(),
+            )
+        val ok = runCatching { scanner.startScan(filter, einst, cb) }.isSuccess
         if (!ok) { main.post { fertig(null) }; return }
         // ohne feste Auswahl einige Sekunden sammeln und das stärkste Signal nehmen
         main.postDelayed({ if (gewaehlt.isBlank() && bestes != null) ende() }, 8_000)

@@ -127,7 +127,7 @@ class UeberwachungsDienst : Service() {
                 // Raumthermometer (Govee) per Bluetooth
                 Govee.messe(this@UeberwachungsDienst) { m ->
                     raumZustand = when {
-                        m != null -> { MiniSpeicher.merkeTemperatur(this@UeberwachungsDienst, jetzt, m.temp, "govee", m.feuchte); "${m.name} empfangen" }
+                        m != null -> { MiniSpeicher.merkeTemperatur(this@UeberwachungsDienst, m.zeit, m.temp, "govee", m.feuchte); "${m.name} empfangen" }
                         Govee.rechteFehlen(this@UeberwachungsDienst).isNotEmpty() -> "Bluetooth-Berechtigung fehlt"
                         !Govee.bluetoothAn(this@UeberwachungsDienst) -> "Bluetooth ist aus"
                         else -> "kein Thermometer empfangen"
