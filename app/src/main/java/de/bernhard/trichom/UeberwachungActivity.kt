@@ -99,6 +99,7 @@ class TempDiagramm(ctx: Context) : View(ctx) {
 class UeberwachungActivity : AppCompatActivity() {
 
     private lateinit var status: TextView
+    private lateinit var raumText: TextView
     private lateinit var tempText: TextView
     private lateinit var diagramm: TempDiagramm
     private lateinit var grossesBild: ZoomBild
@@ -131,6 +132,12 @@ class UeberwachungActivity : AppCompatActivity() {
         knopf("📷 Foto jetzt", 1.2f) { fotoJetzt() }
         knopf("⚙", 0.5f) { einstellungen() }
         inhalt.addView(knoepfe)
+
+        raumText = TextView(this).apply {
+            textSize = 15f; setTextColor(text); setPadding(0, pad, 0, 0)
+            setOnClickListener { raumWaehlen() }
+        }
+        inhalt.addView(raumText)
 
         tempText = TextView(this).apply { textSize = 16f; setTextColor(text); setPadding(0, pad, 0, pad / 3) }
         inhalt.addView(tempText)
@@ -239,7 +246,40 @@ class UeberwachungActivity : AppCompatActivity() {
         }
     }
 
+    private fun zeigeRaum() {
+        val l = Growroom.imRaum(this)
+        val f = SimpleDateFormat("dd.MM.", Locale.GERMANY)
+        raumText.text = if (l.isEmpty()) "🌿 Im Raum: noch keine Pflanze zugeordnet  ✎"
+            else "🌿 Im Raum: " + l.joinToString(", ") { "${it.pflanze} (seit ${f.format(Date(it.von))})" } + "  ✎"
+    }
+
+    /** Pflanzen im Raum wählen; neu hinzugekommene ab einem wählbaren Datum */
+    private fun raumWaehlen() {
+        val alle = Pflanzen.alle(this)
+        if (alle.isEmpty()) return
+        val drin = Growroom.imRaum(this).map { it.pflanze }.toSet()
+        val wahl = BooleanArray(alle.size) { alle[it] in drin }
+        AlertDialog.Builder(this).setTitle("Welche Pflanzen stehen im Raum?")
+            .setMultiChoiceItems(alle.toTypedArray(), wahl) { _, i, an -> wahl[i] = an }
+            .setPositiveButton("OK") { _, _ ->
+                val neu = alle.filterIndexed { i, _ -> wahl[i] }.toSet()
+                val hinzu = neu - drin
+                if (hinzu.isEmpty()) { Growroom.setzeImRaum(this, neu, System.currentTimeMillis()); zeigeRaum(); return@setPositiveButton }
+                val h = java.time.LocalDate.now()
+                android.app.DatePickerDialog(this, { _, j, m, t ->
+                    val seit = java.time.LocalDate.of(j, m + 1, t).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    Growroom.setzeImRaum(this, neu, minOf(seit, System.currentTimeMillis()))
+                    zeigeRaum()
+                }, h.year, h.monthValue - 1, h.dayOfMonth).apply {
+                    setTitle("Seit wann im Raum: ${hinzu.joinToString(", ")}?")
+                    datePicker.maxDate = System.currentTimeMillis()
+                }.show()
+            }
+            .setNegativeButton("Abbrechen", null).show()
+    }
+
     private fun zeigeStatus(text: String? = null) {
+        if (::raumText.isInitialized) zeigeRaum()
         val a = Growroom.adresse(this)
         val ab = Growroom.letzterAbgleich(this)
         status.text = text ?: buildString {

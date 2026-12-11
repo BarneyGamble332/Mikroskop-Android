@@ -305,7 +305,8 @@ class KartenStapelView(ctx: Context) : FrameLayout(ctx) {
         val ctx = context
         val l = ArrayList<String>()
         val tag = Instant.ofEpochMilli(k.zeit).atZone(ZoneId.systemDefault()).toLocalDate()
-        val klima = Growroom.temperaturen(ctx).filter { it.quelle == "govee" && abs(it.zeit - k.zeit) < 90 * 60_000L }
+        // Klimawerte nur, wenn die Pflanze zu dieser Zeit im Raum stand (Zuordnung unter Überwachung)
+        val klima = if (!Growroom.standImRaum(ctx, k.p.name, k.zeit)) null else Growroom.temperaturen(ctx).filter { it.quelle == "govee" && abs(it.zeit - k.zeit) < 90 * 60_000L }
             .minByOrNull { abs(it.zeit - k.zeit) }
         if (klima != null) l += "🌡 %.1f °C".format(klima.temp) + (klima.feuchte?.let { f ->
             "   💧 %.0f %%   VPD %.2f".format(f, Growroom.vpd(klima.temp, f))

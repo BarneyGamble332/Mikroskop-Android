@@ -145,6 +145,7 @@ object Pflanzen {
     fun umbenennen(ctx: Context, alt: String, neu: String): Boolean {
         val l = infos(ctx)
         if (neu.isBlank() || (l.any { it.name.equals(neu, true) } && !alt.equals(neu, true))) return false
+        Growroom.pflanzeUmbenennen(ctx, alt, neu)
         speichereAlle(ctx, l.map {
             if (it.name == alt) it.copy(name = neu, cover = if (it.cover.isBlank()) "" else Bildablage.verschiebe(ctx, it.cover, neu)) else it
         })
@@ -157,6 +158,7 @@ object Pflanzen {
     fun loesche(ctx: Context, n: String) {
         Messungen.alle(ctx).filter { it.pflanze == n }.forEach { Messungen.loesche(ctx, it.id) }
         info(ctx, n)?.cover?.takeIf { it.isNotBlank() }?.let { Bildablage.loesche(ctx, it) }
+        Growroom.pflanzeEntfernen(ctx, n)
         val rest = infos(ctx).filter { it.name != n }
         speichereAlle(ctx, rest.ifEmpty { listOf(PflanzeInfo("Pflanze 1", wachstum = LocalDate.now())) })
         if (Einstellungen.pflanze(ctx) == n) waehle(ctx, rest.firstOrNull()?.name ?: "Pflanze 1")

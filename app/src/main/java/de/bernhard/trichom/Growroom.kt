@@ -34,6 +34,45 @@ object Growroom {
     fun setzeAdresse(ctx: Context, a: String) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putString("adresse", a.trim()).apply()
 
     /** Pflanze, der die Fotos zugeordnet werden ("" = eigener Ordner "Growroom") */
+    // ---- welche Pflanzen stehen (bzw. standen) im Raum – für die Zuordnung der Klimawerte
+    /** bis = 0: steht noch im Raum */
+    data class Belegung(val pflanze: String, val von: Long, val bis: Long = 0L)
+
+    fun belegung(ctx: Context): List<Belegung> = runCatching {
+        val a = org.json.JSONArray(ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getString("belegung", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it).let { o -> Belegung(o.getString("p"), o.getLong("von"), o.optLong("bis")) } }
+    }.getOrDefault(emptyList())
+
+    private fun speichereBelegung(ctx: Context, l: List<Belegung>) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit()
+        .putString("belegung", org.json.JSONArray(l.map { org.json.JSONObject().put("p", it.pflanze).put("von", it.von).put("bis", it.bis) }).toString())
+        .apply()
+
+    fun imRaum(ctx: Context): List<Belegung> = belegung(ctx).filter { it.bis == 0L }
+
+    /** stand die Pflanze zu diesem Zeitpunkt im Raum? */
+    fun standImRaum(ctx: Context, pflanze: String, zeit: Long) =
+        belegung(ctx).any { it.pflanze == pflanze && zeit >= it.von && (it.bis == 0L || zeit <= it.bis) }
+
+    /** neue Belegung setzen: entfernte Pflanzen ab jetzt raus, neue ab [seit] drin */
+    fun setzeImRaum(ctx: Context, pflanzen: Set<String>, seit: Long) {
+        val jetzt = System.currentTimeMillis()
+        val alt = belegung(ctx)
+        val drin = alt.filter { it.bis == 0L }.map { it.pflanze }.toSet()
+        val neu = alt.map { if (it.bis == 0L && it.pflanze !in pflanzen) it.copy(bis = jetzt) else it } +
+            (pflanzen - drin).map { Belegung(it, seit) }
+        speichereBelegung(ctx, neu)
+    }
+
+    fun pflanzeUmbenennen(ctx: Context, alt: String, neu: String) {
+        speichereBelegung(ctx, belegung(ctx).map { if (it.pflanze == alt) it.copy(pflanze = neu) else it })
+        if (pflanze(ctx) == alt) setzePflanze(ctx, neu)
+    }
+
+    fun pflanzeEntfernen(ctx: Context, p: String) {
+        speichereBelegung(ctx, belegung(ctx).filter { it.pflanze != p })
+        if (pflanze(ctx) == p) setzePflanze(ctx, "")
+    }
+
     fun pflanze(ctx: Context): String = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getString("pflanze", "") ?: ""
     fun setzePflanze(ctx: Context, p: String) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putString("pflanze", p).apply()
 
