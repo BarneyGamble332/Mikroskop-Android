@@ -224,7 +224,7 @@ object Zeichnen {
             "klar: ${e.anzahl(Klasse.KLAR)} (%.0f %%)".format(e.prozent(Klasse.KLAR)) to farbe(Klasse.KLAR),
             "milchig: ${e.anzahl(Klasse.MILCHIG)} (%.0f %%)".format(e.prozent(Klasse.MILCHIG)) to farbe(Klasse.MILCHIG),
             "bernstein: ${e.anzahl(Klasse.BERNSTEIN)} (%.0f %%)".format(e.prozent(Klasse.BERNSTEIN)) to farbe(Klasse.BERNSTEIN),
-        )
+        ) + (if (e.n in 1..39) listOf("⚠ wenige Köpfe – zu nah?" to Color.rgb(255, 200, 0)) else emptyList())
         val zh = t.textSize * 1.25f
         c.drawRect(0f, 0f, t.textSize * 11f, zh * zeilen.size + t.textSize * 0.6f,
             Paint().apply { color = Color.argb(170, 0, 0, 0) })

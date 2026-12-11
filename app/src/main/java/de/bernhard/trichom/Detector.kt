@@ -166,14 +166,17 @@ object Detector {
         }
 
         val labB = ByteArray(w * h * 3); lab.get(0, 0, labB)
+        val papier = papierMaske(labB, w, h)
         val koepfe = ArrayList<Kopf>()
         val inv = (1.0 / s).toFloat()
         for (c in behalten) {
             val x = c[1].toInt(); val y = c[2].toInt(); val r = c[3]
             if (!scharf[y * w + x]) continue
             val m = messe(labB, w, h, x, y, r * 0.9f) ?: continue
-            val kl = stufeEin(m, p)
-            koepfe.add(Kopf(x * inv, y * inv, r * 1.1f * inv, kl, m[0], m[1], m[2], m[3], m[4], m[5], m[6]))
+            val kl = stufeEin(m, p, orangeAnteil(labB, w, h, x, y, r * 0.9f))
+            // vor hellem, farblosem Hintergrund (Millimeterpapier) wirkt jeder klare Kopf milchig → nicht mitzählen
+            val unsicher = ringAnteil(papier, w, h, x, y, r * 0.9f, 1.5f, 4f) >= 0.15f
+            koepfe.add(Kopf(x * inv, y * inv, r * 1.1f * inv, kl, m[0], m[1], m[2], m[3], m[4], m[5], m[6], ignoriert = unsicher))
         }
 
         // ---- verkleinerte Maske für die Anzeige
@@ -199,7 +202,7 @@ object Detector {
         val lab = Mat(); Imgproc.cvtColor(rgb, lab, Imgproc.COLOR_RGB2Lab)
         val labB = ByteArray(w * h * 3); lab.get(0, 0, labB); lab.release()
         val m = messe(labB, w, h, xi, yi, r * 0.8f) ?: return null
-        return Kopf(x, y, r, stufeEin(m, p), m[0], m[1], m[2], m[3], m[4], m[5], m[6])
+        return Kopf(x, y, r, stufeEin(m, p, orangeAnteil(labB, w, h, xi, yi, r * 0.8f)), m[0], m[1], m[2], m[3], m[4], m[5], m[6])
     }
 
     /** Rund = Kopf; länglich = Blütenhaar, Stiel, Härchen. Große Klumpen (mehrere Köpfe) werden nicht streng geprüft. */
@@ -265,13 +268,18 @@ object Detector {
         return floatArrayOf(lK, std, aK, bK, hypot(aK, bK), lK - lBg, bK - bBg)
     }
 
-    private fun stufeEin(m: FloatArray, p: Parameter): Klasse {
+    /**
+     * orange: Anteil orangefarbener Pixel (Blütenhaare) um den Kopf. Liegt der Kopf vor Blütenhaaren, zählt er nur
+     * als Bernstein, wenn er deutlich gelber und heller ist als seine Umgebung – sonst färbt nur der Hintergrund durch.
+     */
+    private fun stufeEin(m: FloatArray, p: Parameter, orange: Float = 0f): Klasse {
         val (l, lStd, a, b) = m
         val chroma = m[4]; val kontrast = m[5]; val bRel = m[6]
-        val regelBernstein = b >= p.amberB && a >= p.amberA && bRel >= p.amberBRel
+        val bernsteinMoeglich = orange < 0.15f || (bRel >= 8f && kontrast >= 5f)
+        val regelBernstein = b >= p.amberB && a >= p.amberA && bRel >= p.amberBRel && bernsteinMoeglich
         Lernen.modell?.let { mod ->
             if (regelBernstein && !mod.kennt(Klasse.BERNSTEIN)) return Klasse.BERNSTEIN
-            mod.klasse(m)?.let { return it }
+            mod.klasse(m)?.let { k -> if (k != Klasse.BERNSTEIN || bernsteinMoeglich) return k }
         }
         if (regelBernstein) return Klasse.BERNSTEIN
         var punkte = 0
@@ -280,6 +288,50 @@ object Detector {
         if (lStd <= p.milchStd) punkte++
         if (chroma <= p.milchChroma) punkte++
         return if (punkte >= 3) Klasse.MILCHIG else Klasse.KLAR
+    }
+
+    /** große, gleichmäßig helle und farblose Flächen (Millimeterpapier), 1 = Papier */
+    private fun papierMaske(lab: ByteArray, w: Int, h: Int): ByteArray {
+        val roh = ByteArray(w * h)
+        for (i in 0 until w * h) {
+            val L = (lab[i * 3].toInt() and 0xFF) * 100f / 255f
+            val a = (lab[i * 3 + 1].toInt() and 0xFF) - 128f; val b = (lab[i * 3 + 2].toInt() and 0xFF) - 128f
+            if (L >= 75f && a * a + b * b <= 225f) roh[i] = 1
+        }
+        val m = Mat(h, w, CvType.CV_8U); m.put(0, 0, roh)
+        val k = (max(5, (21.0 * w / 640).roundToInt())) or 1
+        Imgproc.morphologyEx(m, m, Imgproc.MORPH_OPEN, Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(k.toDouble(), k.toDouble())))
+        m.get(0, 0, roh); m.release()
+        return roh
+    }
+
+    /** Anteil der Maskenpixel im Ring ri·r … ra·r um (x, y) */
+    private fun ringAnteil(maske: ByteArray, w: Int, h: Int, x: Int, y: Int, r: Float, ri: Float, ra: Float): Float {
+        val R = (ra * r).toInt() + 1
+        var n = 0; var treffer = 0
+        val i2 = ri * r * ri * r; val a2 = ra * r * ra * r
+        for (yy in max(0, y - R) until min(h, y + R + 1)) for (xx in max(0, x - R) until min(w, x + R + 1)) {
+            val d2 = ((xx - x) * (xx - x) + (yy - y) * (yy - y)).toFloat()
+            if (d2 > i2 && d2 <= a2) { n++; if (maske[yy * w + xx].toInt() != 0) treffer++ }
+        }
+        return if (n == 0) 0f else treffer.toFloat() / n
+    }
+
+    /** Anteil orangefarbener Pixel (Blütenhaare) im Ring 1,3·r … 2,5·r */
+    private fun orangeAnteil(lab: ByteArray, w: Int, h: Int, x: Int, y: Int, r: Float): Float {
+        val R = (2.5f * r).toInt() + 1
+        var n = 0; var treffer = 0
+        val i2 = 1.69f * r * r; val a2 = 6.25f * r * r
+        for (yy in max(0, y - R) until min(h, y + R + 1)) for (xx in max(0, x - R) until min(w, x + R + 1)) {
+            val d2 = ((xx - x) * (xx - x) + (yy - y) * (yy - y)).toFloat()
+            if (d2 > i2 && d2 <= a2) {
+                n++
+                val o = (yy * w + xx) * 3
+                val a = (lab[o + 1].toInt() and 0xFF) - 128; val b = (lab[o + 2].toInt() and 0xFF) - 128
+                if (b >= 18 && a >= -4) treffer++
+            }
+        }
+        return if (n == 0) 0f else treffer.toFloat() / n
     }
 
     // ---------------------------------------------------------------- Hilfen
