@@ -104,7 +104,8 @@ class PflanzeActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        name = intent.getStringExtra(PFLANZE) ?: run { finish(); return }
+        name = savedInstanceState?.getString("pflanzeName") ?: intent.getStringExtra(PFLANZE) ?: run { finish(); return }
+        coverOrt = savedInstanceState?.getString("coverOrt")
     }
 
     override fun onResume() { super.onResume(); aufbauen() }
@@ -127,6 +128,35 @@ class PflanzeActivity : AppCompatActivity() {
             textSize = 16f; setTextColor(heute?.first?.farbe ?: text2); setPadding(0, pad / 4, 0, pad / 2)
         })
 
+        // ---- Notizen
+        inhalt.addView(TextView(this).apply { this.text = "Notizen"; textSize = 16f; setTextColor(text); setPadding(0, pad * 3 / 2, 0, pad / 4) })
+        val schnell = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (na in NotizArt.values()) schnell.addView(Button(this).apply {
+            this.text = na.symbol + if (na == NotizArt.SONSTIGES) "" else ""; textSize = 18f
+            setOnClickListener { NotizDialog.zeige(this@PflanzeActivity, p.name, LocalDate.now(), na) { aufbauen() } }
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        inhalt.addView(schnell)
+        inhalt.addView(TextView(this).apply {
+            this.text = "💧 gegossen · 🧪 gedüngt · ✂️ beschnitten · 📝 sonstiges — Eintrag lange drücken zum Löschen"
+            textSize = 12f; setTextColor(text2)
+        })
+        if (p.notizen.isEmpty()) inhalt.addView(TextView(this).apply {
+            this.text = "Noch keine Notizen"; setTextColor(text2); setPadding(0, pad / 2, 0, 0)
+        })
+        for (n in p.notizen.sortedByDescending { it.tag }) {
+            val ph = p.phaseAm(n.tag)?.let { (x, t) -> " (${phasenWoche(x, t)})" } ?: ""
+            inhalt.addView(TextView(this).apply {
+                this.text = "${n.tag.format(NotizDialog.fmt)}$ph   ${n.art.symbol} ${n.art.anzeige}" + (if (n.text.isNotBlank()) " – ${n.text}" else "")
+                textSize = 15f; setTextColor(text); setPadding(0, pad / 2, 0, pad / 2)
+                setOnLongClickListener {
+                    AlertDialog.Builder(this@PflanzeActivity).setTitle("Notiz löschen?")
+                        .setPositiveButton("Löschen") { _, _ -> Pflanzen.loescheNotiz(this@PflanzeActivity, p.name, n.id); aufbauen() }
+                        .setNegativeButton("Abbrechen", null).show()
+                    true
+                }
+            })
+        }
+
         // ---- Sortenkarten: Grundkarte + eine Karte je eigenem Foto (wischen)
         val karten = Kartenstapel.karten(this, p)
         val zaehler = TextView(this).apply { textSize = 12f; setTextColor(text2); gravity = android.view.Gravity.CENTER }
@@ -140,7 +170,11 @@ class PflanzeActivity : AppCompatActivity() {
         }
         kartenStapel = stapel
         inhalt.addView(stapel, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad / 2 })
-        inhalt.addView(zaehler, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = pad / 2 })
+        inhalt.addView(zaehler, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = pad / 4 })
+        inhalt.addView(Button(this).apply {
+            this.text = if (p.cover.isBlank()) "🖼 Coverbild für die erste Karte" else "🖼 Coverbild ändern"
+            setOnClickListener { coverWaehlen(p) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = pad / 2 })
 
         // ---- allgemeine Notiz (Züchter, Samen/Steckling …)
         inhalt.addView(TextView(this).apply {
@@ -215,35 +249,6 @@ class PflanzeActivity : AppCompatActivity() {
             inhalt.addView(zeile)
         }
 
-        // ---- Notizen
-        inhalt.addView(TextView(this).apply { this.text = "Notizen"; textSize = 16f; setTextColor(text); setPadding(0, pad * 3 / 2, 0, pad / 4) })
-        val schnell = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (na in NotizArt.values()) schnell.addView(Button(this).apply {
-            this.text = na.symbol + if (na == NotizArt.SONSTIGES) "" else ""; textSize = 18f
-            setOnClickListener { NotizDialog.zeige(this@PflanzeActivity, p.name, LocalDate.now(), na) { aufbauen() } }
-        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        inhalt.addView(schnell)
-        inhalt.addView(TextView(this).apply {
-            this.text = "💧 gegossen · 🧪 gedüngt · ✂️ beschnitten · 📝 sonstiges — Eintrag lange drücken zum Löschen"
-            textSize = 12f; setTextColor(text2)
-        })
-        if (p.notizen.isEmpty()) inhalt.addView(TextView(this).apply {
-            this.text = "Noch keine Notizen"; setTextColor(text2); setPadding(0, pad / 2, 0, 0)
-        })
-        for (n in p.notizen.sortedByDescending { it.tag }) {
-            val ph = p.phaseAm(n.tag)?.let { (x, t) -> " (${phasenWoche(x, t)})" } ?: ""
-            inhalt.addView(TextView(this).apply {
-                this.text = "${n.tag.format(NotizDialog.fmt)}$ph   ${n.art.symbol} ${n.art.anzeige}" + (if (n.text.isNotBlank()) " – ${n.text}" else "")
-                textSize = 15f; setTextColor(text); setPadding(0, pad / 2, 0, pad / 2)
-                setOnLongClickListener {
-                    AlertDialog.Builder(this@PflanzeActivity).setTitle("Notiz löschen?")
-                        .setPositiveButton("Löschen") { _, _ -> Pflanzen.loescheNotiz(this@PflanzeActivity, p.name, n.id); aufbauen() }
-                        .setNegativeButton("Abbrechen", null).show()
-                    true
-                }
-            })
-        }
-
         // ---- Umbenennen / Löschen
         val verwalten = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         verwalten.addView(Button(this).apply {
@@ -283,6 +288,62 @@ class PflanzeActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad })
 
         setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(inhalt) })
+    }
+
+    // ---- Coverbild: Foto aufnehmen oder aus der Galerie, abgelegt im Ordner der Pflanze
+    private var coverOrt: String? = null
+
+    private val coverKamera = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok ->
+        val ort = coverOrt ?: return@registerForActivityResult
+        coverOrt = null
+        if (ok) { Bildablage.bekanntMachen(this, ort); setzeCover(ort) } else Bildablage.loesche(this, ort)
+    }
+
+    private val coverGalerie = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val tmp = java.io.File(cacheDir, "cover_import.jpg")
+        val ort = runCatching {
+            contentResolver.openInputStream(uri)!!.use { e -> tmp.outputStream().use { e.copyTo(it) } }
+            Bildablage.speichereDatei(this, name, Bildablage.dateiname(this, name, "Cover"), tmp)
+        }.getOrNull()
+        tmp.delete()
+        if (ort == null) Toast.makeText(this, "Bild konnte nicht übernommen werden", Toast.LENGTH_SHORT).show()
+        else setzeCover(ort)
+    }
+
+    private fun setzeCover(ort: String) {
+        val p = Pflanzen.info(this, name) ?: return
+        Pflanzen.aendere(this, p.copy(cover = ort))
+        kartenIndex = 0
+        Toast.makeText(this, "Coverbild gespeichert in ${Bildablage.ortText(name)}", Toast.LENGTH_SHORT).show()
+        aufbauen()
+    }
+
+    private fun coverWaehlen(p: PflanzeInfo) {
+        val wahl = mutableListOf("📷 Foto aufnehmen", "🖼 Aus Galerie wählen")
+        if (p.cover.isNotBlank()) wahl += "Coverbild entfernen"
+        AlertDialog.Builder(this).setTitle("Coverbild · ${p.name}")
+            .setItems(wahl.toTypedArray()) { _, i ->
+                when (i) {
+                    0 -> {
+                        val z = Bildablage.neuesZiel(this, name, Bildablage.dateiname(this, name, "Cover"))
+                            ?: run { Toast.makeText(this, "Speicherplatz nicht verfügbar", Toast.LENGTH_SHORT).show(); return@setItems }
+                        coverOrt = z.ort
+                        runCatching { coverKamera.launch(z.uri) }.onFailure {
+                            Bildablage.loesche(this, z.ort); coverOrt = null
+                            Toast.makeText(this, "Keine Kamera-App gefunden", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    1 -> runCatching { coverGalerie.launch("image/*") }
+                    2 -> { Pflanzen.aendere(this, p.copy(cover = "")); kartenIndex = 0; aufbauen() }
+                }
+            }.show()
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        coverOrt?.let { out.putString("coverOrt", it) }
+        out.putString("pflanzeName", name)
     }
 
     private var kartenStapel: KartenStapelView? = null

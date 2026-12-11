@@ -50,6 +50,8 @@ data class PflanzeInfo(
     val beschreibung: String = "",
     /** Sorte aus dem Sortenkatalog (leer = am Namen erkennen, "-" = keine) */
     val sorte: String = "",
+    /** Coverbild der Grundkarte (Pfad oder content://) */
+    val cover: String = "",
 ) {
     fun beginn(p: Phase) = when (p) {
         Phase.WACHSTUM -> wachstum; Phase.BLUETE -> bluete
@@ -70,6 +72,7 @@ data class PflanzeInfo(
         if (kuerzel.isNotBlank()) put("kuerzel", kuerzel)
         if (beschreibung.isNotBlank()) put("beschreibung", beschreibung)
         if (sorte.isNotBlank()) put("sorte", sorte)
+        if (cover.isNotBlank()) put("cover", cover)
         wachstum?.let { put("wachstum", it.toString()) }
         bluete?.let { put("bluete", it.toString()) }
         trocknung?.let { put("trocknung", it.toString()) }
@@ -86,6 +89,7 @@ data class PflanzeInfo(
             o.optString("kuerzel"),
             o.optString("beschreibung"),
             o.optString("sorte"),
+            o.optString("cover"),
         )
     }
 }
@@ -141,7 +145,9 @@ object Pflanzen {
     fun umbenennen(ctx: Context, alt: String, neu: String): Boolean {
         val l = infos(ctx)
         if (neu.isBlank() || (l.any { it.name.equals(neu, true) } && !alt.equals(neu, true))) return false
-        speichereAlle(ctx, l.map { if (it.name == alt) it.copy(name = neu) else it })
+        speichereAlle(ctx, l.map {
+            if (it.name == alt) it.copy(name = neu, cover = if (it.cover.isBlank()) "" else Bildablage.verschiebe(ctx, it.cover, neu)) else it
+        })
         Messungen.pflanzeUmbenennen(ctx, alt, neu)
         if (Einstellungen.pflanze(ctx) == alt) waehle(ctx, neu)
         return true
@@ -150,6 +156,7 @@ object Pflanzen {
     /** Entfernt die Pflanze samt Messungen und Bildern. */
     fun loesche(ctx: Context, n: String) {
         Messungen.alle(ctx).filter { it.pflanze == n }.forEach { Messungen.loesche(ctx, it.id) }
+        info(ctx, n)?.cover?.takeIf { it.isNotBlank() }?.let { Bildablage.loesche(ctx, it) }
         val rest = infos(ctx).filter { it.name != n }
         speichereAlle(ctx, rest.ifEmpty { listOf(PflanzeInfo("Pflanze 1", wachstum = LocalDate.now())) })
         if (Einstellungen.pflanze(ctx) == n) waehle(ctx, rest.firstOrNull()?.name ?: "Pflanze 1")

@@ -82,7 +82,8 @@ object Kartenstapel {
         val ordner = "/${Bildablage.HAUPTORDNER}/${Bildablage.ordnerName(p.name)}/"
         Growroom.fotos(ctx).filter { it.gespeichert.contains(ordner) && File(it.gespeichert).exists() }.forEach { fotos += it.gespeichert to it.zeit }
         val sortiert = fotos.distinctBy { it.first }.sortedBy { it.second }
-        return listOf(Karte.Grund(p, sorte, sortiert.lastOrNull()?.first)) +
+        val cover = p.cover.takeIf { it.isNotBlank() && (it.startsWith("content:") || File(it).exists()) }
+        return listOf(Karte.Grund(p, sorte, cover ?: sortiert.lastOrNull()?.first)) +
             sortiert.map { (o, z) -> Karte.Foto(p, sorte, o, z) }
     }
 }
