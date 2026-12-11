@@ -389,6 +389,7 @@ object BilderCheck {
 
     /** alle Bilder im Ordner neu beim System melden (damit Dateimanager/Galerie sie sicher sehen) */
     fun neuMelden(ctx: Context): Int {
+        Bildablage.leereOrdnerEntfernen()
         val l = runCatching { Bildablage.basis().walkTopDown().filter { it.isFile }.map { it.absolutePath }.toList() }.getOrDefault(emptyList())
         if (l.isNotEmpty()) android.media.MediaScannerConnection.scanFile(ctx, l.toTypedArray(), null, null)
         return l.size

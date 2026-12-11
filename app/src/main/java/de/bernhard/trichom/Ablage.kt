@@ -100,6 +100,13 @@ object Bildablage {
     }
 
     /** neue/geänderte Datei der Galerie bekannt machen */
+    /** leere Pflanzenordner entfernen (bleiben z. B. nach dem Umbenennen zurück) */
+    fun leereOrdnerEntfernen(): Int {
+        if (!vollzugriff()) return 0
+        val leer = basis().listFiles()?.filter { it.isDirectory && (it.listFiles()?.isEmpty() ?: false) } ?: return 0
+        return leer.count { it.delete() }
+    }
+
     fun bekanntMachen(ctx: Context, ort: String) {
         if (!ort.startsWith("content:")) runCatching { android.media.MediaScannerConnection.scanFile(ctx, arrayOf(ort), arrayOf("image/jpeg"), null) }
     }

@@ -150,6 +150,7 @@ object Pflanzen {
             if (it.name == alt) it.copy(name = neu, cover = if (it.cover.isBlank()) "" else Bildablage.verschiebe(ctx, it.cover, neu)) else it
         })
         Messungen.pflanzeUmbenennen(ctx, alt, neu)
+        Bildablage.leereOrdnerEntfernen()
         if (Einstellungen.pflanze(ctx) == alt) waehle(ctx, neu)
         return true
     }
