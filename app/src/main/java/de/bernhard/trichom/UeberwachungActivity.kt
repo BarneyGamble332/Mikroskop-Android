@@ -162,6 +162,9 @@ class UeberwachungActivity : AppCompatActivity() {
         inhalt.addView(bildText)
         leiste = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         inhalt.addView(HorizontalScrollView(this).apply { addView(leiste); isHorizontalScrollBarEnabled = false })
+        inhalt.addView(TextView(this).apply {
+            this.text = "Foto in der Leiste lange drücken = löschen"; textSize = 11f; setTextColor(text2); setPadding(0, pad / 3, 0, 0)
+        })
 
         setContentView(Navigation.seite(this, ScrollView(this).apply { addView(inhalt) }, Bereich.UEBERWACHUNG))
     }
@@ -228,7 +231,6 @@ class UeberwachungActivity : AppCompatActivity() {
             leiste.addView(box)
         }
         if (bildText.tag == null) fotos.lastOrNull()?.let { zeigeFoto(it) }
-        if (fotos.isNotEmpty()) bildText.append("\nFoto in der Leiste lange drücken = löschen")
         if (fotos.isEmpty()) bildText.text = "Noch keine Fotos. TrichomScope Mini auf dem Überwachungs-Handy starten, dann ↻ Abgleichen."
         zeigeStatus()
     }
