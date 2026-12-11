@@ -140,7 +140,25 @@ object Bildablage {
     }
 
     /** Bild aus der Galerie-Ablage (content://) in den eigenen Ordner umziehen; liefert den neuen Ort */
+    /** Bild liegt nur im App-Speicher (alte Versionen) – im Dateimanager unsichtbar */
+    fun istIntern(ctx: Context, ort: String): Boolean {
+        if (ort.isBlank() || ort.startsWith("content:")) return false
+        val privat = listOfNotNull(ctx.filesDir.absolutePath, ctx.getExternalFilesDir(null)?.parentFile?.absolutePath)
+        return privat.any { ort.startsWith(it) }
+    }
+
+    /** muss umgezogen werden, damit es im Ordner TrichomScope sichtbar ist */
+    fun istAlt(ctx: Context, ort: String) =
+        istIntern(ctx, ort) && File(ort).exists() || (ort.startsWith("content:") && vollzugriff())
+
     fun umziehen(ctx: Context, ort: String, pflanze: String): String {
+        if (istIntern(ctx, ort)) {
+            val quelle = File(ort)
+            if (!quelle.exists()) return ort
+            val neu = speichereDatei(ctx, pflanze, quelle.name, quelle) ?: return ort
+            quelle.delete()
+            return neu
+        }
         if (!ort.startsWith("content:") || !vollzugriff()) return ort
         val uri = Uri.parse(ort)
         val name = runCatching {

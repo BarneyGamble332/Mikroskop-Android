@@ -963,9 +963,7 @@ class MainActivity : AppCompatActivity() {
     private var umzugGefragt = false
 
     private fun pruefeSpeicherort() {
-        if (Build.VERSION.SDK_INT < 30) return
-        if (!Bildablage.vollzugriff()) {
-            if (Speicherort.gefragt(this)) return
+        if (Build.VERSION.SDK_INT >= 30 && !Bildablage.vollzugriff() && !Speicherort.gefragt(this)) {
             Speicherort.setzeGefragt(this)
             AlertDialog.Builder(this).setTitle("📁 Eigener Ordner für alle Bilder")
                 .setMessage("TrichomScope kann alle Bilder (Mikroskop, Fotos, Growroom) in einem eigenen Ordner ablegen:\n\n" +
@@ -976,10 +974,12 @@ class MainActivity : AppCompatActivity() {
                 .setNegativeButton("Später", null).show()
             return
         }
-        if (!umzugGefragt && Speicherort.hatAlteBilder(this)) {
+        val alt = if (umzugGefragt) 0 else Speicherort.anzahlAlt(this)
+        if (alt > 0) {
             umzugGefragt = true
             AlertDialog.Builder(this).setTitle("Vorhandene Bilder umziehen?")
-                .setMessage("Bisherige Bilder liegen noch unter Bilder/TrichomScope. Sollen sie nach Eigene Dateien/TrichomScope verschoben werden?")
+                .setMessage("$alt Bilder liegen noch an einem alten Ort (nur in der App bzw. unter Bilder/TrichomScope) und sind im Ordner " +
+                    "der Pflanze nicht zu sehen. Jetzt nach ${Bildablage.ortText("<Pflanze>")} verschieben?")
                 .setPositiveButton("Umziehen") { _, _ -> umziehen() }
                 .setNegativeButton("Nein", null).show()
         }
@@ -989,7 +989,7 @@ class MainActivity : AppCompatActivity() {
         status.text = "Ziehe Bilder um …"
         analyse.post {
             val n = runCatching { Speicherort.umziehen(this) }.getOrDefault(0)
-            runOnUiThread { Toast.makeText(this, "$n Bilder nach Eigene Dateien/TrichomScope verschoben", Toast.LENGTH_LONG).show() }
+            runOnUiThread { Toast.makeText(this, "$n Bilder nach ${Bildablage.ortText("<Pflanze>")} verschoben", Toast.LENGTH_LONG).show() }
         }
     }
 

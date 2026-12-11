@@ -103,8 +103,14 @@ class EinstellungenActivity : AppCompatActivity() {
             this.text = "Berechtigung erteilen"
             setOnClickListener { Speicherort.berechtigungOeffnen(this@EinstellungenActivity) }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        if (voll && Speicherort.hatAlteBilder(this)) inhalt.addView(Button(this).apply {
-            this.text = "Alte Bilder aus Bilder/TrichomScope umziehen"
+        val alt = Speicherort.anzahlAlt(this)
+        if (alt > 0) inhalt.addView(TextView(this).apply {
+            this.text = "⚠ $alt Bilder liegen noch an einem alten Ort" + (Speicherort.anzahlIntern(this@EinstellungenActivity).let { i ->
+                if (i > 0) " ($i davon nur im App-Speicher, im Dateimanager unsichtbar)" else "" }) + "."
+            textSize = 13f; setTextColor(text); setPadding(0, pad / 2, 0, 0)
+        })
+        if (alt > 0) inhalt.addView(Button(this).apply {
+            this.text = "Alle Bilder in den Ordner der Pflanzen verschieben"
             setOnClickListener {
                 isEnabled = false; this.text = "Ziehe um …"
                 Thread {

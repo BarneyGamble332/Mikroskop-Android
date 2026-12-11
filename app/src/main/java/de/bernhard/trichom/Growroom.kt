@@ -160,7 +160,7 @@ object Growroom {
         return n
     }
 
-    fun hatGalerieBilder(ctx: Context) = fotos(ctx).any { it.gespeichert.startsWith("content:") }
+    fun hatGalerieBilder(ctx: Context) = fotos(ctx).any { Bildablage.istAlt(ctx, it.gespeichert) }
 
     /** Foto löschen: lokal (Original + Vorschau) und – damit es nicht wiederkommt – auf dem Mini-Handy */
     fun loesche(ctx: Context, f: Foto) {

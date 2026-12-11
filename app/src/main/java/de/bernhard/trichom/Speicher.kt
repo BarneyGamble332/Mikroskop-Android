@@ -327,8 +327,16 @@ object Speicherort {
     fun gefragt(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getBoolean("ortGefragt", false)
     fun setzeGefragt(ctx: Context) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putBoolean("ortGefragt", true).apply()
 
-    fun hatAlteBilder(ctx: Context) =
-        Messungen.alle(ctx).any { m -> m.alleBilder.any { it.startsWith("content:") } } || Growroom.hatGalerieBilder(ctx)
+    fun hatAlteBilder(ctx: Context) = anzahlAlt(ctx) > 0
+
+    /** Anzahl Bilder, die noch nicht im sichtbaren Ordner liegen */
+    fun anzahlAlt(ctx: Context) =
+        Messungen.alle(ctx).sumOf { m -> m.alleBilder.count { Bildablage.istAlt(ctx, it) } } +
+            Growroom.fotos(ctx).count { Bildablage.istAlt(ctx, it.gespeichert) }
+
+    /** Anzahl nur im App-Speicher liegender Bilder (im Dateimanager unsichtbar) */
+    fun anzahlIntern(ctx: Context) =
+        Messungen.alle(ctx).sumOf { m -> m.alleBilder.count { Bildablage.istIntern(ctx, it) && java.io.File(it).exists() } }
 
     /** Systemseite "Zugriff auf alle Dateien" für diese App öffnen */
     fun berechtigungOeffnen(a: android.app.Activity) {
