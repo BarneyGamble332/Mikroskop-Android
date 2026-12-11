@@ -103,6 +103,24 @@ class EinstellungenActivity : AppCompatActivity() {
             this.text = "Berechtigung erteilen"
             setOnClickListener { Speicherort.berechtigungOeffnen(this@EinstellungenActivity) }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        inhalt.addView(Button(this).apply {
+            this.text = "🔍 Bilder-Ablage prüfen"
+            setOnClickListener {
+                val t = BilderCheck.bericht(this@EinstellungenActivity)
+                androidx.appcompat.app.AlertDialog.Builder(this@EinstellungenActivity).setTitle("Bilder-Ablage")
+                    .setMessage(t)
+                    .setPositiveButton("Text kopieren") { _, _ ->
+                        val cm = getSystemService(android.content.ClipboardManager::class.java)
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Bilder-Ablage", t))
+                        android.widget.Toast.makeText(this@EinstellungenActivity, "Kopiert", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    .setNeutralButton("Neu einlesen") { _, _ ->
+                        val n = BilderCheck.neuMelden(this@EinstellungenActivity)
+                        android.widget.Toast.makeText(this@EinstellungenActivity, "$n Dateien neu gemeldet", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Schließen", null).show()
+            }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         val alt = Speicherort.anzahlAlt(this)
         if (alt > 0) inhalt.addView(TextView(this).apply {
             this.text = "⚠ $alt Bilder liegen noch an einem alten Ort" + (Speicherort.anzahlIntern(this@EinstellungenActivity).let { i ->

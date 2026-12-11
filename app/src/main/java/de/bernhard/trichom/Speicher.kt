@@ -350,3 +350,47 @@ object Speicherort {
     /** alle Bilder aus Bilder/TrichomScope nach Eigene Dateien/TrichomScope umziehen */
     fun umziehen(ctx: Context): Int = Messungen.umziehen(ctx) + Growroom.umziehen(ctx)
 }
+
+/** Prüft, wo die Bilder wirklich liegen (zur Fehlersuche, Text zum Kopieren) */
+object BilderCheck {
+    fun bericht(ctx: Context): String {
+        val orte = ArrayList<Pair<String, String>>()   // Ort, Quelle
+        for (m in Messungen.alle(ctx)) m.alleBilder.filter { it.isNotBlank() }.forEach { orte += it to "Messung ${m.pflanze}" }
+        for (f in Growroom.fotos(ctx)) if (f.gespeichert.isNotBlank()) orte += f.gespeichert to "Growroom"
+        for (p in Pflanzen.infos(ctx)) if (p.cover.isNotBlank()) orte += p.cover to "Cover ${p.name}"
+        val basis = Bildablage.basis()
+        var imOrdner = 0; var galerie = 0; var intern = 0; var sonst = 0; var fehlt = 0
+        val beispiele = ArrayList<String>()
+        for ((o, q) in orte) {
+            when {
+                o.startsWith("content:") -> galerie++
+                !java.io.File(o).exists() -> { fehlt++; if (beispiele.size < 6) beispiele += "FEHLT $q: $o" }
+                o.startsWith(basis.absolutePath) -> imOrdner++
+                Bildablage.istIntern(ctx, o) -> { intern++; if (beispiele.size < 6) beispiele += "INTERN $q: $o" }
+                else -> { sonst++; if (beispiele.size < 6) beispiele += "ANDERS $q: $o" }
+            }
+        }
+        val dateien = runCatching { basis.walkTopDown().filter { it.isFile }.toList() }.getOrDefault(emptyList())
+        val ordner = runCatching { basis.listFiles()?.filter { it.isDirectory }?.map { d -> "${d.name} (${d.listFiles()?.size ?: 0})" } }.getOrNull()
+        val neueste = orte.map { it.first }.filter { !it.startsWith("content:") }.lastOrNull()
+        return buildString {
+            append("Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MODEL}\n")
+            append("Zugriff auf alle Dateien: ${if (Bildablage.vollzugriff()) "ja" else "nein"}\n")
+            append("Basisordner: ${basis.absolutePath} (vorhanden: ${basis.exists()}, lesbar: ${basis.canRead()})\n")
+            append("Unterordner: ${ordner?.joinToString(", ") ?: "–"}\n")
+            append("Dateien im Basisordner: ${dateien.size}\n\n")
+            append("Bilder laut App: ${orte.size}\n")
+            append("· im Ordner TrichomScope: $imOrdner\n· Galerie (Bilder/TrichomScope): $galerie\n")
+            append("· nur App-Speicher: $intern\n· anderer Ort: $sonst\n· Datei fehlt: $fehlt\n")
+            neueste?.let { append("\nNeuestes Bild: $it\n") }
+            if (beispiele.isNotEmpty()) append("\n" + beispiele.joinToString("\n"))
+        }
+    }
+
+    /** alle Bilder im Ordner neu beim System melden (damit Dateimanager/Galerie sie sicher sehen) */
+    fun neuMelden(ctx: Context): Int {
+        val l = runCatching { Bildablage.basis().walkTopDown().filter { it.isFile }.map { it.absolutePath }.toList() }.getOrDefault(emptyList())
+        if (l.isNotEmpty()) android.media.MediaScannerConnection.scanFile(ctx, l.toTypedArray(), null, null)
+        return l.size
+    }
+}
