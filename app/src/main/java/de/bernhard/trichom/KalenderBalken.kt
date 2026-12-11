@@ -31,8 +31,7 @@ class KalenderBalken(ctx: Context) : View(ctx) {
 
     private val d = resources.displayMetrics.density
     private val kopfH = 24 * d          // Zeile mit Tagesnummern
-    private val balkenH = 18 * d
-    private val symbolH = 16 * d
+    private val balkenH = 20 * d       // Balkenhöhe mit Notiz-Symbolen im Hintergrund
     private val spurAbstand = 3 * d
     private val zeilenAbstand = 8 * d
 
@@ -42,7 +41,7 @@ class KalenderBalken(ctx: Context) : View(ctx) {
     private val etikett = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 11 * d; typeface = Typeface.DEFAULT_BOLD; color = 0xFF0F1410.toInt()
     }
-    private val symbol = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10.5f * d; textAlign = Paint.Align.CENTER }
+    private val symbol = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f * d; textAlign = Paint.Align.CENTER; alpha = 150 }
     private val linie = Paint().apply { color = 0x22FFFFFF; strokeWidth = 1f }
     private val zeilenHG = Paint().apply { color = 0xFF1A221B.toInt() }
 
@@ -67,7 +66,7 @@ class KalenderBalken(ctx: Context) : View(ctx) {
         while (!montag.isAfter(monat.atEndOfMonth())) {
             val m0 = montag
             val spuren = pflanzen.filter { p -> (0..6).any { aktiv(p, m0.plusDays(it.toLong())) != null } }
-            val h = kopfH + spuren.size * (balkenH + symbolH + spurAbstand) + zeilenAbstand
+            val h = kopfH + spuren.size * (balkenH + spurAbstand) + zeilenAbstand
             l.add(Zeile(montag, spuren, y, h))
             y += h
             montag = montag.plusWeeks(1)
@@ -104,7 +103,8 @@ class KalenderBalken(ctx: Context) : View(ctx) {
             }
             // Balken je Pflanze
             z.spuren.forEachIndexed { s, p ->
-                val yb = z.oben + kopfH + s * (balkenH + symbolH + spurAbstand)
+                val yb = z.oben + kopfH + s * (balkenH + spurAbstand)
+                val etiketten = ArrayList<Triple<String, RectF, Float>>()
                 var i = 0
                 while (i < 7) {
                     val t = z.montag.plusDays(i.toLong())
@@ -121,22 +121,24 @@ class KalenderBalken(ctx: Context) : View(ctx) {
                     c.drawRoundRect(r, if (anfangEcht || endeEcht) 6 * d else 0f, 6 * d, balken)
                     if (!anfangEcht) c.drawRect(r.left, r.top, r.left + 6 * d, r.bottom, balken)
                     if (!endeEcht) c.drawRect(r.right - 6 * d, r.top, r.right, r.bottom, balken)
-                    // Kürzel + Phasentag am Abschnittsanfang
-                    val text = "${kuerzel[p.name] ?: "?"} ${phasenWoche(ph.first, ph.second)}"
-                    c.save(); c.clipRect(r)
-                    c.drawText(text, r.left + 5 * d, yb + balkenH - 4.5f * d, etikett)
-                    c.restore()
+                    etiketten += Triple("${kuerzel[p.name] ?: "?"} ${phasenWoche(ph.first, ph.second)}", r, yb)
                     i = j + 1
                 }
-                // Symbole unter dem Balken
+                // Notiz-Symbole im Balken (Hintergrund), Kürzel darüber
                 for (k in 0..6) {
                     val t = z.montag.plusDays(k.toLong())
                     if (aktiv(p, t) == null) continue
                     val sy = symbole(p.name, t)
                     if (sy.isEmpty()) continue
                     val kurz = if (sy.codePointCount(0, sy.length) > 3) sy.substring(0, sy.offsetByCodePoints(0, 2)) + "…" else sy
-                    c.drawText(kurz, sw * k + sw / 2, yb + balkenH + symbolH - 3 * d, symbol)
+                    c.drawText(kurz, sw * k + sw / 2, yb + balkenH - 5f * d, symbol)
                 }
+                for ((text, r, y0) in etiketten) {
+                    c.save(); c.clipRect(r)
+                    c.drawText(text, r.left + 5 * d, y0 + balkenH - 5.5f * d, etikett)
+                    c.restore()
+                }
+                etiketten.clear()
             }
         }
     }
@@ -147,7 +149,7 @@ class KalenderBalken(ctx: Context) : View(ctx) {
         val tag = z.montag.plusDays((x / (width / 7f)).toInt().coerceIn(0, 6).toLong())
         val innen = y - z.oben
         if (innen < kopfH) return Triple(tag, null, true)
-        val s = ((innen - kopfH) / (balkenH + symbolH + spurAbstand)).toInt()
+        val s = ((innen - kopfH) / (balkenH + spurAbstand)).toInt()
         val p = z.spuren.getOrNull(s) ?: return Triple(tag, null, false)
         return Triple(tag, p.takeIf { aktiv(it, tag) != null }, false)
     }
