@@ -128,6 +128,22 @@ class PflanzeActivity : AppCompatActivity() {
             textSize = 16f; setTextColor(heute?.first?.farbe ?: text2); setPadding(0, pad / 4, 0, pad / 2)
         })
 
+        // ---- Sortenkarten: Grundkarte + eine Karte je eigenem Foto (wischen)
+        val karten = Kartenstapel.karten(this, p)
+        val zaehler = TextView(this).apply { textSize = 12f; setTextColor(text2); gravity = android.view.Gravity.CENTER }
+        val stapel = KartenStapelView(this).apply {
+            beimWechsel = { i, n ->
+                zaehler.text = if (n <= 1) "Noch keine eigenen Fotos – jedes Foto der Pflanze wird eine neue Karte"
+                    else "Karte ${i + 1} von $n · wischen zum Blättern" + (if (i == 0) " · lange drücken = Sorte wählen" else "")
+            }
+            beimLangDruck = { k -> if (k is Karte.Grund) sorteWaehlen(p) }
+            setze(karten, kartenIndex.coerceAtMost(karten.size - 1))
+        }
+        kartenStapel = stapel
+        inhalt.addView(stapel, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad / 2 })
+        inhalt.addView(zaehler, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = pad / 2 })
+
+
         // ---- Notizen
         inhalt.addView(TextView(this).apply { this.text = "Notizen"; textSize = 16f; setTextColor(text); setPadding(0, pad * 3 / 2, 0, pad / 4) })
         val schnell = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -156,25 +172,6 @@ class PflanzeActivity : AppCompatActivity() {
                 }
             })
         }
-
-        // ---- Sortenkarten: Grundkarte + eine Karte je eigenem Foto (wischen)
-        val karten = Kartenstapel.karten(this, p)
-        val zaehler = TextView(this).apply { textSize = 12f; setTextColor(text2); gravity = android.view.Gravity.CENTER }
-        val stapel = KartenStapelView(this).apply {
-            beimWechsel = { i, n ->
-                zaehler.text = if (n <= 1) "Noch keine eigenen Fotos – jedes Foto der Pflanze wird eine neue Karte"
-                    else "Karte ${i + 1} von $n · wischen zum Blättern" + (if (i == 0) " · lange drücken = Sorte wählen" else "")
-            }
-            beimLangDruck = { k -> if (k is Karte.Grund) sorteWaehlen(p) }
-            setze(karten, kartenIndex.coerceAtMost(karten.size - 1))
-        }
-        kartenStapel = stapel
-        inhalt.addView(stapel, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad / 2 })
-        inhalt.addView(zaehler, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = pad / 4 })
-        inhalt.addView(Button(this).apply {
-            this.text = if (p.cover.isBlank()) "🖼 Coverbild für die erste Karte" else "🖼 Coverbild ändern"
-            setOnClickListener { coverWaehlen(p) }
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = pad / 2 })
 
         // ---- allgemeine Notiz (Züchter, Samen/Steckling …)
         inhalt.addView(TextView(this).apply {
@@ -213,6 +210,12 @@ class PflanzeActivity : AppCompatActivity() {
                     .setNeutralButton("Automatisch") { _, _ -> Pflanzen.aendere(this@PflanzeActivity, p.copy(kuerzel = "")); aufbauen() }
                     .setNegativeButton("Abbrechen", null).show()
             }
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+
+        inhalt.addView(Button(this).apply {
+            this.text = if (p.cover.isBlank()) "🖼 Coverbild" else "🖼 Coverbild ändern"
+            textSize = 12f; minHeight = 0; minimumHeight = 0
+            setOnClickListener { coverWaehlen(p) }
         }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
 
         // ---- Phasen
