@@ -32,38 +32,94 @@ data class Sorte(
     val id: String, val name: String, val zuechter: String, val genetik: String, val typ: String,
     val indica: Int, val sativa: Int, val thc: Int, val blueteTage: String, val blueteWochen: Int,
     val hoehe: String, val ertrag: String, val aroma: String, val faehigkeiten: List<String>,
+    /** Rahmenfarbe (Schlüssel aus Sortenkatalog.PALETTEN) */
+    val farbe: String = "neutral",
+    val link: String = "",
+) {
     /** Rahmen, Innenfläche, helle Felder, Schrift */
-    val farben: IntArray,
-)
+    val farben: IntArray get() = Sortenkatalog.PALETTEN[farbe]?.second ?: Sortenkatalog.NEUTRAL
+
+    fun json() = org.json.JSONObject().put("id", id).put("name", name).put("zuechter", zuechter).put("genetik", genetik)
+        .put("typ", typ).put("indica", indica).put("sativa", sativa).put("thc", thc).put("blueteTage", blueteTage)
+        .put("blueteWochen", blueteWochen).put("hoehe", hoehe).put("ertrag", ertrag).put("aroma", aroma)
+        .put("faehigkeiten", org.json.JSONArray(faehigkeiten)).put("farbe", farbe).put("link", link)
+
+    companion object {
+        fun aus(o: org.json.JSONObject) = Sorte(
+            o.getString("id"), o.optString("name"), o.optString("zuechter"), o.optString("genetik"), o.optString("typ"),
+            o.optInt("indica", 50), o.optInt("sativa", 50), o.optInt("thc"), o.optString("blueteTage"), o.optInt("blueteWochen"),
+            o.optString("hoehe"), o.optString("ertrag"), o.optString("aroma"),
+            o.optJSONArray("faehigkeiten")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
+            o.optString("farbe", "neutral"), o.optString("link"),
+        )
+    }
+}
 
 object Sortenkatalog {
-    private val WEISS = intArrayOf(0xFF2C2C2A.toInt(), 0xFFD3D1C7.toInt(), 0xFFF1EFE8.toInt(), 0xFF2C2C2A.toInt())
-    private val GRUEN = intArrayOf(0xFF26215C.toInt(), 0xFF97C459.toInt(), 0xFFEAF3DE.toInt(), 0xFF173404.toInt())
     val NEUTRAL = intArrayOf(0xFF444441.toInt(), 0xFFB4B2A9.toInt(), 0xFFF1EFE8.toInt(), 0xFF2C2C2A.toInt())
+    /** Schlüssel → (Anzeige, Farben) */
+    val PALETTEN = linkedMapOf(
+        "weiss" to ("Weiß / Silber" to intArrayOf(0xFF2C2C2A.toInt(), 0xFFD3D1C7.toInt(), 0xFFF1EFE8.toInt(), 0xFF2C2C2A.toInt())),
+        "gruen" to ("Grün / Lila" to intArrayOf(0xFF26215C.toInt(), 0xFF97C459.toInt(), 0xFFEAF3DE.toInt(), 0xFF173404.toInt())),
+        "lila" to ("Lila" to intArrayOf(0xFF26215C.toInt(), 0xFFAFA9EC.toInt(), 0xFFEEEDFE.toInt(), 0xFF26215C.toInt())),
+        "bernstein" to ("Bernstein" to intArrayOf(0xFF412402.toInt(), 0xFFEF9F27.toInt(), 0xFFFAEEDA.toInt(), 0xFF412402.toInt())),
+        "rot" to ("Rot" to intArrayOf(0xFF501313.toInt(), 0xFFF09595.toInt(), 0xFFFCEBEB.toInt(), 0xFF501313.toInt())),
+        "blau" to ("Blau" to intArrayOf(0xFF042C53.toInt(), 0xFF85B7EB.toInt(), 0xFFE6F1FB.toInt(), 0xFF042C53.toInt())),
+        "neutral" to ("Grau" to NEUTRAL),
+    )
 
-    val alle = listOf(
+    private val eingebaut = listOf(
         Sorte("white-widow-xxl", "White Widow XXL", "Barney's Farm", "Brazilian × South Indian", "Feminisiert",
             75, 25, 26, "60–65 Tage", 9, "100–120 cm", "600–700 g/m²",
             "Würzig, Kiefer und süße Skunk-Zitrus – ein Amsterdamer Klassiker.",
-            listOf("Schimmelresistent.", "Kältefest.", "Kompakt und buschig.", "XXL-Ertrag."), WEISS),
+            listOf("Schimmelresistent.", "Kältefest.", "Kompakt und buschig.", "XXL-Ertrag."), "weiss",
+            "https://www.barneysfarm.de/white-widow-xxl-593"),
         Sorte("gorilla-zkittlez", "Gorilla Zkittlez", "Barney's Farm", "Gorilla Glue × Original Z", "Feminisiert",
             60, 40, 32, "55–65 Tage", 9, "100–140 cm", "700–800 g/m²",
             "Beere, Frucht und Kiefer – süß, harzig, schwer.",
-            listOf("Sehr potent.", "Schnelle Blütenbildung.", "Starker Duft.", "Phänotypen streuen."), GRUEN),
+            listOf("Sehr potent.", "Schnelle Blütenbildung.", "Starker Duft.", "Phänotypen streuen."), "gruen",
+            "https://www.barneysfarm.de/gorilla-zkittlez-459"),
     )
 
-    fun von(id: String) = alle.firstOrNull { it.id == id }
+    private const val PREFS = "sorten"
+
+    /** eigene und bearbeitete Sorten (gleiche ID überschreibt eine eingebaute) */
+    fun eigene(ctx: Context): List<Sorte> = runCatching {
+        val a = org.json.JSONArray(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("eigene", "[]"))
+        (0 until a.length()).map { Sorte.aus(a.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
+
+    fun alle(ctx: Context): List<Sorte> {
+        val e = eigene(ctx)
+        return eingebaut.map { b -> e.firstOrNull { it.id == b.id } ?: b } + e.filter { x -> eingebaut.none { it.id == x.id } }
+    }
+
+    fun speichere(ctx: Context, s: Sorte) {
+        val l = eigene(ctx).filter { it.id != s.id } + s
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("eigene", org.json.JSONArray(l.map { it.json() }).toString()).apply()
+    }
+
+    fun loesche(ctx: Context, id: String) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("eigene", org.json.JSONArray(eigene(ctx).filter { it.id != id }.map { it.json() }).toString()).apply()
+    }
+
+    fun istEingebaut(id: String) = eingebaut.any { it.id == id }
+
+    fun von(ctx: Context, id: String) = alle(ctx).firstOrNull { it.id == id }
 
     /** Sorte einer Pflanze: gewählt oder am Namen erkannt */
-    fun fuer(p: PflanzeInfo): Sorte? {
+    fun fuer(ctx: Context, p: PflanzeInfo): Sorte? {
         if (p.sorte == "-") return null
-        von(p.sorte)?.let { return it }
+        von(ctx, p.sorte)?.let { return it }
         val n = p.name.lowercase().replace(" ", "")
-        return when {
-            "whitewidow" in n || n.startsWith("ww") -> von("white-widow-xxl")
-            "gorilla" in n || "zkittlez" in n || "zkittles" in n -> von("gorilla-zkittlez")
-            else -> null
-        }
+        return alle(ctx).firstOrNull { s -> s.name.lowercase().replace(" ", "").let { it.length >= 4 && it in n } }
+            ?: when {
+                "whitewidow" in n || n.startsWith("ww") -> von(ctx, "white-widow-xxl")
+                "gorilla" in n || "zkittlez" in n || "zkittles" in n -> von(ctx, "gorilla-zkittlez")
+                else -> null
+            }
     }
 }
 
@@ -76,7 +132,7 @@ sealed class Karte {
 object Kartenstapel {
     /** Grundkarte + eine Karte je eigenem Foto der Pflanze (keine Mikroskopbilder), älteste zuerst */
     fun karten(ctx: Context, p: PflanzeInfo): List<Karte> {
-        val sorte = Sortenkatalog.fuer(p)
+        val sorte = Sortenkatalog.fuer(ctx, p)
         val fotos = ArrayList<Pair<String, Long>>()
         Messungen.alle(ctx).filter { it.pflanze == p.name && it.istFoto && it.bild.isNotBlank() }.forEach { fotos += it.bild to it.zeit }
         val ordner = "/${Bildablage.HAUPTORDNER}/${Bildablage.ordnerName(p.name)}/"
@@ -169,6 +225,12 @@ class KartenStapelView(ctx: Context) : FrameLayout(ctx) {
 
     fun zu(i: Int) { if (i in karten.indices) { index = i; baue() } }
 
+    /** nach Änderungen (Ausschnitt, Sorte …) neu zeichnen */
+    fun neuZeichnen(k: List<Karte>? = null) {
+        if (k != null) karten = k
+        index = index.coerceIn(0, (karten.size - 1).coerceAtLeast(0)); baue()
+    }
+
     // ------------------------------------------------------------------ Kartenaufbau
     private fun farbenVon(k: Karte) = when (k) {
         is Karte.Grund -> k.sorte?.farben ?: Sortenkatalog.NEUTRAL
@@ -233,18 +295,20 @@ class KartenStapelView(ctx: Context) : FrameLayout(ctx) {
         val bildRahmen = FrameLayout(context).apply { setBackgroundColor(0xFF2C2C2A.toInt()) }
         val bild = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         bildRahmen.addView(bild, LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        spalte.addView(bildRahmen, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply {
+        val innenBreite = kb - (32 * d).toInt()
+        spalte.addView(bildRahmen, LinearLayout.LayoutParams(MATCH_PARENT, (innenBreite / KartenBild.SEITE).toInt()).apply {
             topMargin = (6 * d).toInt(); bottomMargin = (6 * d).toInt()
         })
         val ort = when (k) { is Karte.Grund -> k.bild; is Karte.Foto -> k.ort }
         if (ort == null) bild.setImageDrawable(BlueteZeichnung(innen, hell))
         else {
-            val c = bilder.get(ort)
+            val schl = ort + "|" + KartenBild.einst(context, ort).text()
+            val c = bilder.get(schl)
             if (c != null) bild.setImageBitmap(c) else {
                 bild.setImageDrawable(BlueteZeichnung(innen, hell))
                 Thread {
-                    val b = runCatching { Bildablage.lade(context, ort, 900) }.getOrNull()
-                    if (b != null) haupt.post { bilder.put(ort, b); bild.setImageBitmap(b) }
+                    val b = runCatching { KartenBild.fuerKarte(context, ort, 1000) }.getOrNull()
+                    if (b != null) haupt.post { bilder.put(schl, b); bild.setImageBitmap(b) }
                 }.start()
             }
         }
@@ -266,7 +330,7 @@ class KartenStapelView(ctx: Context) : FrameLayout(ctx) {
             orientation = LinearLayout.VERTICAL; background = rund(hell, 4 * d, randfarbe)
             setPadding((9 * d).toInt(), (7 * d).toInt(), (9 * d).toInt(), (7 * d).toInt())
         }
-        spalte.addView(feld, LinearLayout.LayoutParams(MATCH_PARENT, (kh * 0.24f).toInt()).apply { topMargin = (6 * d).toInt() })
+        spalte.addView(feld, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = (6 * d).toInt() })
         when (k) {
             is Karte.Grund -> {
                 if (sorte != null) {

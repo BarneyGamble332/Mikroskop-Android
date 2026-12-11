@@ -134,9 +134,9 @@ class PflanzeActivity : AppCompatActivity() {
         val stapel = KartenStapelView(this).apply {
             beimWechsel = { i, n ->
                 zaehler.text = if (n <= 1) "Noch keine eigenen Fotos – jedes Foto der Pflanze wird eine neue Karte"
-                    else "Karte ${i + 1} von $n · wischen zum Blättern" + (if (i == 0) " · lange drücken = Sorte wählen" else "")
+                    else "Karte ${i + 1} von $n · wischen zum Blättern · lange drücken = Bild/Sorte"
             }
-            beimLangDruck = { k -> if (k is Karte.Grund) sorteWaehlen(p) }
+            beimLangDruck = { k -> karteMenue(p, k) }
             setze(karten, kartenIndex.coerceAtMost(karten.size - 1))
         }
         kartenStapel = stapel
@@ -212,11 +212,18 @@ class PflanzeActivity : AppCompatActivity() {
             }
         }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
 
-        inhalt.addView(Button(this).apply {
+        val kleineKnoepfe = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        kleineKnoepfe.addView(Button(this).apply {
             this.text = if (p.cover.isBlank()) "🖼 Coverbild" else "🖼 Coverbild ändern"
             textSize = 12f; minHeight = 0; minimumHeight = 0
             setOnClickListener { coverWaehlen(p) }
         }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        kleineKnoepfe.addView(Button(this).apply {
+            this.text = "🌱 Sorte: " + (Sortenkatalog.fuer(this@PflanzeActivity, p)?.name ?: "–")
+            textSize = 12f; minHeight = 0; minimumHeight = 0
+            setOnClickListener { sortenMenue(p) }
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        inhalt.addView(kleineKnoepfe)
 
         // ---- Phasen
         inhalt.addView(TextView(this).apply { this.text = "Phasen (jeweils Tag 1)"; textSize = 16f; setTextColor(text); setPadding(0, pad, 0, 0) })
@@ -354,13 +361,48 @@ class PflanzeActivity : AppCompatActivity() {
 
     override fun onPause() { kartenIndex = kartenStapel?.index ?: 0; super.onPause() }
 
+    /** langes Drücken auf eine Karte */
+    private fun karteMenue(p: PflanzeInfo, k: Karte) {
+        val ort = when (k) { is Karte.Grund -> k.bild; is Karte.Foto -> k.ort }
+        val punkte = ArrayList<Pair<String, () -> Unit>>()
+        if (ort != null) punkte += "✂ Ausschnitt wählen / drehen" to { KartenBild.bearbeiten(this, ort) { kartenStapel?.neuZeichnen() } }
+        if (k is Karte.Grund) {
+            punkte += "🖼 Coverbild ändern" to { coverWaehlen(p) }
+            punkte += "🌱 Sorte …" to { sortenMenue(p) }
+        }
+        if (punkte.isEmpty()) return
+        AlertDialog.Builder(this).setItems(punkte.map { it.first }.toTypedArray()) { _, i -> punkte[i].second() }.show()
+    }
+
+    private fun sortenMenue(p: PflanzeInfo) {
+        val aktuell = Sortenkatalog.fuer(this, p)
+        val punkte = ArrayList<Pair<String, () -> Unit>>()
+        punkte += "Sorte wählen …" to { sorteWaehlen(p) }
+        punkte += "➕ Neue Sorte anlegen …" to {
+            SortenEditor.zeige(this, null) { s -> Pflanzen.aendere(this, p.copy(sorte = s.id)); kartenIndex = 0; aufbauen() }
+        }
+        if (aktuell != null) {
+            punkte += "✎ „${aktuell.name}“ bearbeiten …" to { SortenEditor.zeige(this, aktuell) { aufbauen() } }
+            if (!Sortenkatalog.istEingebaut(aktuell.id)) punkte += "🗑 „${aktuell.name}“ löschen" to {
+                AlertDialog.Builder(this).setMessage("Sorte „${aktuell.name}“ löschen? Pflanzen mit dieser Sorte haben danach keine Sorte mehr.")
+                    .setPositiveButton("Löschen") { _, _ -> Sortenkatalog.loesche(this, aktuell.id); aufbauen() }
+                    .setNegativeButton("Abbrechen", null).show()
+            } else if (Sortenkatalog.eigene(this).any { it.id == aktuell.id }) punkte += "↺ „${aktuell.name}“ auf Original zurücksetzen" to {
+                Sortenkatalog.loesche(this, aktuell.id); aufbauen()
+            }
+        }
+        AlertDialog.Builder(this).setTitle("Sorte · ${p.name}")
+            .setItems(punkte.map { it.first }.toTypedArray()) { _, i -> punkte[i].second() }.show()
+    }
+
     private fun sorteWaehlen(p: PflanzeInfo) {
-        val namen = Sortenkatalog.alle.map { "${it.name} (${it.zuechter})" } + listOf("Am Namen erkennen", "Keine Sorte")
+        val alle = Sortenkatalog.alle(this)
+        val namen = alle.map { "${it.name}" + (if (it.zuechter.isNotBlank()) " (${it.zuechter})" else "") } + listOf("Am Namen erkennen", "Keine Sorte")
         AlertDialog.Builder(this).setTitle("Sorte für „${p.name}“")
             .setItems(namen.toTypedArray()) { _, i ->
                 val s = when {
-                    i < Sortenkatalog.alle.size -> Sortenkatalog.alle[i].id
-                    i == Sortenkatalog.alle.size -> ""
+                    i < alle.size -> alle[i].id
+                    i == alle.size -> ""
                     else -> "-"
                 }
                 Pflanzen.aendere(this, p.copy(sorte = s)); kartenIndex = 0; aufbauen()

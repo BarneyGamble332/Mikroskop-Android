@@ -190,7 +190,22 @@ object Bildablage {
         oeffne()!!.use { BitmapFactory.decodeStream(it, null, o) }
         var stufe = 1
         while (maxOf(o.outWidth, o.outHeight) / (stufe * 2) >= maxKante) stufe *= 2
-        oeffne()!!.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = stufe }) }
+        val b = oeffne()!!.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = stufe }) }
+        // Drehung aus den Kameradaten (EXIF) berücksichtigen – sonst liegen Hochkant-Fotos quer
+        val grad = runCatching {
+            oeffne()!!.use { e ->
+                when (android.media.ExifInterface(e).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
+                    android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90
+                    android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180
+                    android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270
+                    else -> 0
+                }
+            }
+        }.getOrDefault(0)
+        if (grad == 0 || b == null) b else {
+            val m = android.graphics.Matrix().apply { postRotate(grad.toFloat()) }
+            Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true).also { if (it != b) b.recycle() }
+        }
     }.getOrNull()
 
     fun vorschau(ctx: Context, ort: String): Bitmap? = runCatching {
