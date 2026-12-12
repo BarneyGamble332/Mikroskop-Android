@@ -51,6 +51,47 @@ object Growroom {
     val TROCKEN_TEMP_ZIEL = 16f..20f; val TROCKEN_TEMP_OK = 15f..22f
     val TROCKEN_FEUCHTE_ZIEL = 55f..62f; val TROCKEN_FEUCHTE_OK = 50f..65f
 
+    data class TrocknungsBericht(
+        val von: Long, val bis: Long, val laeuft: Boolean, val n: Int,
+        val temp: Float, val tMin: Float, val tMax: Float,
+        val feuchte: Float?, val fMin: Float?, val fMax: Float?,
+    ) {
+        val tage get() = (bis - von) / 86_400_000f
+        fun json() = org.json.JSONObject().put("von", von).put("bis", bis).put("n", n)
+            .put("temp", temp.toDouble()).put("tMin", tMin.toDouble()).put("tMax", tMax.toDouble()).apply {
+                feuchte?.let { put("feuchte", it.toDouble()); put("fMin", fMin!!.toDouble()); put("fMax", fMax!!.toDouble()) }
+            }.toString()
+
+        companion object {
+            fun aus(s: String): TrocknungsBericht? = runCatching {
+                val o = org.json.JSONObject(s)
+                TrocknungsBericht(o.getLong("von"), o.getLong("bis"), false, o.getInt("n"),
+                    o.getDouble("temp").toFloat(), o.getDouble("tMin").toFloat(), o.getDouble("tMax").toFloat(),
+                    if (o.has("feuchte")) o.getDouble("feuchte").toFloat() else null,
+                    if (o.has("fMin")) o.getDouble("fMin").toFloat() else null,
+                    if (o.has("fMax")) o.getDouble("fMax").toFloat() else null)
+            }.getOrNull()
+        }
+    }
+
+    /**
+     * Trocknung einer Pflanze aus den Raumwerten (Govee): von Trocknungsbeginn bis Lagerung (oder bis jetzt),
+     * nur Zeiten, in denen die Pflanze im Raum stand. null, wenn keine Messwerte vorliegen.
+     */
+    fun trocknungsBericht(ctx: Context, p: PflanzeInfo): TrocknungsBericht? {
+        val zone = java.time.ZoneId.systemDefault()
+        val von = (p.trocknung ?: return null).atStartOfDay(zone).toInstant().toEpochMilli()
+        val bis = p.lagerung?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: System.currentTimeMillis()
+        if (bis <= von) return null
+        val w = temperaturen(ctx).filter { it.quelle == "govee" && it.zeit in von..bis && standImRaum(ctx, p.name, it.zeit) }
+        if (w.isEmpty()) return null
+        val f = w.mapNotNull { it.feuchte }
+        // tatsächlicher Beginn/Ende: erster/letzter Messwert, falls die Pflanze später in den Raum kam
+        return TrocknungsBericht(von, bis, p.lagerung == null, w.size,
+            w.map { it.temp }.average().toFloat(), w.minOf { it.temp }, w.maxOf { it.temp },
+            if (f.isEmpty()) null else f.average().toFloat(), f.minOrNull(), f.maxOrNull())
+    }
+
     /** Pflanzen im Raum, die heute in der Phase Trocknung sind */
     fun trocknend(ctx: Context): List<String> {
         val heute = java.time.LocalDate.now()

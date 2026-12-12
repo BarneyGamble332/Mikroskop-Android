@@ -231,6 +231,14 @@ class PflanzeActivity : AppCompatActivity() {
             this.text = "Antippen zum Festlegen, lange drücken zum Entfernen. Ab Lagerung wird die Pflanze nicht mehr im Kalender gezeigt."
             textSize = 12f; setTextColor(text2)
         })
+        trocknungsText(p)?.let { t ->
+            inhalt.addView(TextView(this).apply {
+                this.text = t; textSize = 14f; setTextColor(text); setPadding(pad / 2, pad / 2, pad / 2, pad / 2)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 10 * resources.displayMetrics.density; setColor(android.graphics.Color.argb(40, 255, 167, 38))
+                }
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad / 2; bottomMargin = pad / 2 })
+        }
         for (ph in Phase.values()) {
             val datum = p.beginn(ph)
             val zeile = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
@@ -421,7 +429,29 @@ class PflanzeActivity : AppCompatActivity() {
         val folge = Phase.values().mapNotNull { neu.beginn(it) }
         if (folge.zipWithNext().any { (a, b) -> b.isBefore(a) })
             Toast.makeText(this, "Hinweis: Die Daten liegen nicht in der Reihenfolge Wachstum → Blüte → Trocknung → Lagerung", Toast.LENGTH_LONG).show()
-        Pflanzen.aendere(this, neu)
+        // beim Start der Lagerung den Trocknungsbericht festhalten (bleibt auch, wenn Raumdaten später fehlen)
+        val mitBericht = if (ph == Phase.LAGERUNG && datum != null && neu.trocknung != null)
+            Growroom.trocknungsBericht(this, neu)?.let { neu.copy(trocknungsBericht = it.json()) } ?: neu
+        else neu
+        Pflanzen.aendere(this, mitBericht)
         aufbauen()
+    }
+
+    private fun trocknungsText(p: PflanzeInfo): String? {
+        if (p.trocknung == null) return null
+        val b = (if (p.lagerung != null) Growroom.TrocknungsBericht.aus(p.trocknungsBericht) else null)
+            ?: Growroom.trocknungsBericht(this, p)
+        val tage = p.lagerung?.let { java.time.temporal.ChronoUnit.DAYS.between(p.trocknung, it) }
+            ?: (java.time.temporal.ChronoUnit.DAYS.between(p.trocknung, LocalDate.now()) + 1)
+        return buildString {
+            append(if (p.lagerung == null) "🌾 Trocknung läuft – Tag $tage" else "🌾 Trocknung: $tage Tage")
+            append(" (${p.trocknung.format(NotizDialog.fmt)} – ${p.lagerung?.format(NotizDialog.fmt) ?: "heute"})")
+            if (b == null) append("\nKeine Raumwerte (Pflanze unter Überwachung „im Raum“ zuordnen).")
+            else {
+                append("\nØ %.1f °C (%.1f–%.1f)".format(b.temp, b.tMin, b.tMax))
+                if (b.feuchte != null) append("  ·  Ø %.0f %% (%.0f–%.0f)".format(b.feuchte, b.fMin, b.fMax))
+                append("\n${b.n} Messwerte")
+            }
+        }
     }
 }

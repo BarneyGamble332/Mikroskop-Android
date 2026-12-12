@@ -52,6 +52,8 @@ data class PflanzeInfo(
     val sorte: String = "",
     /** Coverbild der Grundkarte (Pfad oder content://) */
     val cover: String = "",
+    /** gespeicherter Trocknungsbericht (JSON), wird beim Start der Lagerung festgehalten */
+    val trocknungsBericht: String = "",
 ) {
     fun beginn(p: Phase) = when (p) {
         Phase.WACHSTUM -> wachstum; Phase.BLUETE -> bluete
@@ -73,6 +75,7 @@ data class PflanzeInfo(
         if (beschreibung.isNotBlank()) put("beschreibung", beschreibung)
         if (sorte.isNotBlank()) put("sorte", sorte)
         if (cover.isNotBlank()) put("cover", cover)
+        if (trocknungsBericht.isNotBlank()) put("trocknungsBericht", trocknungsBericht)
         wachstum?.let { put("wachstum", it.toString()) }
         bluete?.let { put("bluete", it.toString()) }
         trocknung?.let { put("trocknung", it.toString()) }
@@ -90,6 +93,7 @@ data class PflanzeInfo(
             o.optString("beschreibung"),
             o.optString("sorte"),
             o.optString("cover"),
+            o.optString("trocknungsBericht"),
         )
     }
 }
