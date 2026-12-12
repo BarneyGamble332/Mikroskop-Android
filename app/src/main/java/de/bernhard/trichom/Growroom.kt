@@ -47,6 +47,21 @@ object Growroom {
         .putString("belegung", org.json.JSONArray(l.map { org.json.JSONObject().put("p", it.pflanze).put("von", it.von).put("bis", it.bis) }).toString())
         .apply()
 
+    // ---- Trocknungsmodus: Zielwerte (60/60-Regel)
+    val TROCKEN_TEMP_ZIEL = 16f..20f; val TROCKEN_TEMP_OK = 15f..22f
+    val TROCKEN_FEUCHTE_ZIEL = 55f..62f; val TROCKEN_FEUCHTE_OK = 50f..65f
+
+    /** Pflanzen im Raum, die heute in der Phase Trocknung sind */
+    fun trocknend(ctx: Context): List<String> {
+        val heute = java.time.LocalDate.now()
+        val infos = Pflanzen.infos(ctx).associateBy { it.name }
+        return imRaum(ctx).mapNotNull { b -> infos[b.pflanze]?.takeIf { it.phaseAm(heute)?.first == Phase.TROCKNUNG }?.name }
+    }
+
+    /** 0 = im Ziel, 1 = grenzwertig, 2 = außerhalb */
+    fun bewertung(v: Float, ziel: ClosedFloatingPointRange<Float>, ok: ClosedFloatingPointRange<Float>) =
+        when (v) { in ziel -> 0; in ok -> 1; else -> 2 }
+
     fun imRaum(ctx: Context): List<Belegung> = belegung(ctx).filter { it.bis == 0L }
 
     /** stand die Pflanze zu diesem Zeitpunkt im Raum? */

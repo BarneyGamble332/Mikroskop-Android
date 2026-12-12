@@ -41,6 +41,11 @@ class TempDiagramm(ctx: Context) : View(ctx) {
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(170, 255, 255, 255); textSize = 10f * d }
     private val tagFmt = SimpleDateFormat("EE dd.", Locale.GERMANY)
 
+    /** Trocknungsmodus: Zielbereiche als Bänder zeichnen */
+    var trocknung = false
+    private val band = Paint().apply { color = Color.argb(38, 255, 152, 0) }
+    private val feuchteBand = Paint().apply { color = Color.argb(38, 79, 195, 247) }
+
     fun zeige(w: List<Growroom.Messwert>, t: Int) { werte = w; tage = t; invalidate() }
 
     override fun onDraw(c: Canvas) {
@@ -53,8 +58,16 @@ class TempDiagramm(ctx: Context) : View(ctx) {
         if (sicht.isEmpty()) { c.drawText("Noch keine Temperaturen", l + 8 * d, (o + u) / 2, text); return }
         var min = sicht.minOf { it.temp }.toInt() - 1f; var max = sicht.maxOf { it.temp }.toInt() + 2f
         if (max - min < 6) { val m = (max + min) / 2; min = m - 3; max = m + 3 }
+        if (trocknung) { min = minOf(min, 14f); max = maxOf(max, 22f) }
         fun x(t: Long) = l + (r - l) * (t - start).toFloat() / (ende - start)
         fun y(v: Float) = u - (u - o) * (v - min) / (max - min)
+        if (trocknung) {
+            c.drawRect(l, y(Growroom.TROCKEN_TEMP_ZIEL.endInclusive), r, y(Growroom.TROCKEN_TEMP_ZIEL.start), band)
+            if (mitFeuchte) {
+                fun yf0(v: Float) = u - (u - o) * v / 100f
+                c.drawRect(l, yf0(Growroom.TROCKEN_FEUCHTE_ZIEL.endInclusive), r, yf0(Growroom.TROCKEN_FEUCHTE_ZIEL.start), feuchteBand)
+            }
+        }
         // Rasterlinien
         val schritt = if (max - min > 12) 4 else 2
         var g = (min.toInt() / schritt) * schritt.toFloat()
@@ -101,6 +114,36 @@ class UeberwachungActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var raumText: TextView
     private lateinit var tempText: TextView
+    private lateinit var trockenText: TextView
+
+    /** Trocknungsmodus: Werte farbig bewerten und einen Hinweis zum Lüfter geben */
+    private fun trockenBewertung(pflanzen: List<String>, w: Growroom.Messwert): CharSequence {
+        val farben = intArrayOf(Color.rgb(124, 179, 66), Color.rgb(255, 193, 7), Color.rgb(239, 83, 80))
+        val zeichen = arrayOf("✓", "~", "✗")
+        val sb = android.text.SpannableStringBuilder("🌾 Trocknungsmodus · ${pflanzen.joinToString(", ")}\n")
+        fun teil(t: String, stufe: Int) {
+            val s = sb.length; sb.append(t)
+            sb.setSpan(android.text.style.ForegroundColorSpan(farben[stufe]), s, sb.length, 0)
+            sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), s, sb.length, 0)
+        }
+        val bt = Growroom.bewertung(w.temp, Growroom.TROCKEN_TEMP_ZIEL, Growroom.TROCKEN_TEMP_OK)
+        teil("${zeichen[bt]} %.1f °C".format(w.temp), bt); sb.append("  (Ziel 16–20 °C)\n")
+        val f = w.feuchte
+        if (f != null) {
+            val bf = Growroom.bewertung(f, Growroom.TROCKEN_FEUCHTE_ZIEL, Growroom.TROCKEN_FEUCHTE_OK)
+            teil("${zeichen[bf]} %.0f %%".format(f), bf); sb.append("  (Ziel 55–62 %)\n")
+            sb.append(when {
+                f > 65f -> "Zu feucht – Schimmelgefahr: Lüfter höher stellen."
+                f > 62f -> "Etwas feucht – Lüfter eine Stufe höher."
+                f < 50f -> "Zu trocken – Lüfter runter, evtl. Schale Wasser in den Raum."
+                f < 55f -> "Etwas trocken – Lüfter eine Stufe runter."
+                w.temp > 22f -> "Zu warm – Terpene verfliegen. Raum kühler, wenn möglich."
+                w.temp < 15f -> "Kühl – trocknet langsam, aber unbedenklich."
+                else -> "Alles im Zielbereich."
+            })
+        }
+        return sb
+    }
     private lateinit var diagramm: TempDiagramm
     private lateinit var grossesBild: ZoomBild
     private lateinit var bildText: TextView
@@ -141,6 +184,11 @@ class UeberwachungActivity : AppCompatActivity() {
 
         tempText = TextView(this).apply { textSize = 16f; setTextColor(text); setPadding(0, pad, 0, pad / 3) }
         inhalt.addView(tempText)
+        trockenText = TextView(this).apply {
+            textSize = 14f; setTextColor(text); setPadding(pad / 2, pad / 2, pad / 2, pad / 2); visibility = android.view.View.GONE
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 10 * resources.displayMetrics.density; setColor(Color.argb(40, 255, 167, 38)) }
+        }
+        inhalt.addView(trockenText, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = pad / 2 })
         val tageZeile = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (t in listOf(1, 7, 30)) tageZeile.addView(TextView(this).apply {
             this.text = if (t == 1) "24 h" else "$t Tage"; textSize = 13f; setTextColor(text2)
@@ -183,11 +231,15 @@ class UeberwachungActivity : AppCompatActivity() {
         val letzte = basis.lastOrNull()
         val heute = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0) }.timeInMillis
         val tagesWerte = basis.filter { it.zeit >= heute }
+        val trocknend = if (raum.isNotEmpty()) Growroom.trocknend(this) else emptyList()
+        diagramm.trocknung = trocknend.isNotEmpty()
+        trockenText.visibility = if (trocknend.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+        if (trocknend.isNotEmpty() && letzte != null) trockenText.text = trockenBewertung(trocknend, letzte)
         tempText.text = buildString {
             append("🌡 " + (letzte?.let { "%.1f °C".format(it.temp) } ?: "–"))
             letzte?.feuchte?.let { f ->
                 append("   💧 %.0f %%".format(f))
-                append("   VPD %.2f kPa".format(Growroom.vpd(letzte.temp, f)))
+                if (trocknend.isEmpty()) append("   VPD %.2f kPa".format(Growroom.vpd(letzte.temp, f)))
             }
             if (raum.isEmpty() && letzte != null) append("  (Akku)")
             letzte?.let { append("\n${fmt.format(Date(it.zeit))}") }
