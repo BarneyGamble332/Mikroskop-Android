@@ -29,7 +29,29 @@ object Navigation {
         @Suppress("DEPRECATION") a.overridePendingTransition(0, 0)
     }
 
+    private const val PREFS = "navigation"
+
+    /** zuletzt geöffneter Bereich; beim allerersten Start der Kalender */
+    fun letzter(a: Activity): Bereich =
+        runCatching { Bereich.valueOf(a.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).getString("letzter", null)!!) }
+            .getOrDefault(Bereich.KALENDER)
+
+    /** beim App-Start (aus dem Startbildschirm) in den zuletzt geöffneten Bereich springen */
+    fun startBereich(a: Activity) {
+        val b = letzter(a)
+        if (b.ziel != a.javaClass) {
+            a.startActivity(Intent(a, b.ziel))
+            @Suppress("DEPRECATION") a.overridePendingTransition(0, 0)
+        }
+    }
+
     fun leiste(a: Activity, aktiv: Bereich): View {
+        // merken, welcher Bereich zuletzt sichtbar war
+        (a as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onResume(owner: androidx.lifecycle.LifecycleOwner) {
+                a.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).edit().putString("letzter", aktiv.name).apply()
+            }
+        })
         val d = a.resources.displayMetrics.density
         val akzent = ContextCompat.getColor(a, R.color.akzent)
         val grau = 0xFF7D8A7A.toInt()

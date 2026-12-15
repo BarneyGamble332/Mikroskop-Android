@@ -109,6 +109,10 @@ class MainActivity : AppCompatActivity() {
         OpenCVLoader.initLocal()
         Lernen.lade(this)
         setContentView(R.layout.activity_main)
+        if (savedInstanceState == null && intent?.action == android.content.Intent.ACTION_MAIN &&
+            intent?.hasCategory(android.content.Intent.CATEGORY_LAUNCHER) == true) {
+            window.decorView.post { Navigation.startBereich(this) }
+        }
         // untere Leiste: Kalender · Mikroskop · Auswertung
         (findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as android.widget.LinearLayout)
             .addView(Navigation.leiste(this, Bereich.MIKROSKOP))
