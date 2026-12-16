@@ -115,6 +115,76 @@ class UeberwachungActivity : AppCompatActivity() {
     private lateinit var raumText: TextView
     private lateinit var tempText: TextView
     private lateinit var trockenText: TextView
+    private lateinit var glasText: TextView
+
+    private fun zeigeGlastest() {
+        if (!::glasText.isInitialized) return
+        val t = Growroom.laufenderGlastest(this)
+        if (t == null) { glasText.text = "🫙 Glastest starten (Restfeuchte der Blüten prüfen)"; return }
+        val st = Growroom.glasStand(this, t)
+        val farben = intArrayOf(Color.rgb(124, 179, 66), Color.rgb(255, 193, 7), Color.rgb(239, 83, 80))
+        val sb = android.text.SpannableStringBuilder()
+        val h = st.stunden.toInt(); val min = ((st.stunden - h) * 60).toInt()
+        sb.append("🫙 Glastest · ${t.pflanze} · seit ${h} h ${min} min\n")
+        val l = st.letzte
+        val f = l?.feuchte
+        if (l == null || f == null || l.zeit < t.von + 20 * 60_000L) {
+            sb.append("Noch keine Werte aus dem Glas – Abgleich mit dem Mini-Handy abwarten.")
+        } else {
+            sb.append("💧 %.0f %% (aw %.2f) · %.1f °C\n".format(f, f / 100f, l.temp))
+            sb.append(when {
+                st.eingependelt -> "Eingependelt ✓ (Schwankung %.1f %% in 2 h)\n".format(st.spanne2h ?: 0f)
+                st.stunden < 6f -> "Pendelt sich noch ein – mindestens 6 h warten, besser 12–24 h.\n"
+                else -> "Pendelt sich noch ein (Schwankung %.1f %% in 2 h).\n".format(st.spanne2h ?: 0f)
+            })
+            val (text, stufe) = Growroom.glasBewertung(f)
+            val s0 = sb.length
+            sb.append((if (st.eingependelt) "" else "vorläufig: ") + text)
+            sb.setSpan(android.text.style.ForegroundColorSpan(farben[stufe]), s0, sb.length, 0)
+            sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), s0, sb.length, 0)
+        }
+        sb.append("\nAntippen zum Beenden")
+        glasText.text = sb
+    }
+
+    private fun glastestMenue() {
+        val t = Growroom.laufenderGlastest(this)
+        if (t == null) {
+            val alle = Pflanzen.alle(this)
+            if (alle.isEmpty()) return
+            val trocknend = Growroom.trocknend(this)
+            val sortiert = trocknend + alle.filter { it !in trocknend }
+            AlertDialog.Builder(this).setTitle("Glastest – welche Pflanze?")
+                .setItems(sortiert.toTypedArray()) { _, i ->
+                    AlertDialog.Builder(this).setTitle("Glastest starten")
+                        .setMessage("1. Einige Blüten von „${sortiert[i]}“ locker in ein Einmachglas (1–1,5 l, etwa ⅔–¾ voll).\n" +
+                            "2. Das Govee-Thermometer dazulegen und das Glas fest verschließen.\n" +
+                            "3. Glas an einen Ort mit gleichmäßiger Temperatur stellen (keine Sonne, keine Heizung).\n\n" +
+                            "Nach 12–24 h ist der Wert aussagekräftig. Ziel: 55–62 % (Wasseraktivität 0,55–0,62).\n" +
+                            "Während des Tests zählen die Govee-Werte nicht als Raumwerte.")
+                        .setPositiveButton("Test starten") { _, _ -> Growroom.starteGlastest(this, sortiert[i]); zeige() }
+                        .setNegativeButton("Abbrechen", null).show()
+                }.show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Glastest · ${t.pflanze}")
+            .setItems(arrayOf("✓ Beenden und Ergebnis speichern", "✗ Verwerfen", "Weiterlaufen lassen")) { _, i ->
+                when (i) {
+                    0 -> {
+                        val g = Growroom.beendeGlastest(this, true)
+                        val f = g?.feuchte
+                        if (g != null && f != null) {
+                            val stunden = (g.bis - g.von) / 3_600_000f
+                            Pflanzen.neueNotiz(this, g.pflanze, java.time.LocalDate.now(), NotizArt.SONSTIGES,
+                                "🫙 Glastest: %.0f %% (aw %.2f) nach %.0f h – %s".format(f, f / 100f, stunden, Growroom.glasBewertung(f).first))
+                            Toast.makeText(this, "Ergebnis als Notiz bei „${g.pflanze}“ gespeichert", Toast.LENGTH_LONG).show()
+                        } else Toast.makeText(this, "Keine Glaswerte vorhanden – nichts gespeichert", Toast.LENGTH_LONG).show()
+                        zeige()
+                    }
+                    1 -> { Growroom.beendeGlastest(this, false); zeige() }
+                }
+            }.show()
+    }
 
     /** Trocknungsmodus: Werte farbig bewerten und einen Hinweis zum Lüfter geben */
     private fun trockenBewertung(pflanzen: List<String>, w: Growroom.Messwert): CharSequence {
@@ -182,6 +252,13 @@ class UeberwachungActivity : AppCompatActivity() {
         }
         inhalt.addView(raumText)
 
+        glasText = TextView(this).apply {
+            textSize = 14f; setTextColor(text); setPadding(pad / 2, pad / 2, pad / 2, pad / 2)
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 10 * resources.displayMetrics.density; setColor(Color.argb(40, 79, 195, 247)) }
+            setOnClickListener { glastestMenue() }
+        }
+        inhalt.addView(glasText, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = pad / 2 })
+
         tempText = TextView(this).apply { textSize = 16f; setTextColor(text); setPadding(0, pad, 0, pad / 3) }
         inhalt.addView(tempText)
         trockenText = TextView(this).apply {
@@ -225,7 +302,8 @@ class UeberwachungActivity : AppCompatActivity() {
     }
 
     private fun zeige() {
-        val temps = Growroom.temperaturen(this)
+        val temps = Growroom.raumTemperaturen(this)
+        zeigeGlastest()
         val raum = temps.filter { it.quelle == "govee" }
         val basis = raum.ifEmpty { temps }
         val letzte = basis.lastOrNull()

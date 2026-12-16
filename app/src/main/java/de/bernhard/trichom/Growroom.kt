@@ -83,13 +83,82 @@ object Growroom {
         val von = (p.trocknung ?: return null).atStartOfDay(zone).toInstant().toEpochMilli()
         val bis = p.lagerung?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: System.currentTimeMillis()
         if (bis <= von) return null
-        val w = temperaturen(ctx).filter { it.quelle == "govee" && it.zeit in von..bis && standImRaum(ctx, p.name, it.zeit) }
+        val w = raumTemperaturen(ctx).filter { it.quelle == "govee" && it.zeit in von..bis && standImRaum(ctx, p.name, it.zeit) }
         if (w.isEmpty()) return null
         val f = w.mapNotNull { it.feuchte }
         // tatsächlicher Beginn/Ende: erster/letzter Messwert, falls die Pflanze später in den Raum kam
         return TrocknungsBericht(von, bis, p.lagerung == null, w.size,
             w.map { it.temp }.average().toFloat(), w.minOf { it.temp }, w.maxOf { it.temp },
             if (f.isEmpty()) null else f.average().toFloat(), f.minOrNull(), f.maxOrNull())
+    }
+
+    // ---- Glastest: Govee mit Blüten im geschlossenen Glas → Wasseraktivität (aw ≈ rel. Feuchte / 100)
+    data class Glastest(val pflanze: String, val von: Long, val bis: Long = 0L, val feuchte: Float? = null, val temp: Float? = null)
+
+    fun glastests(ctx: Context): List<Glastest> = runCatching {
+        val a = org.json.JSONArray(ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).getString("glastests", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it).let { o ->
+            Glastest(o.getString("p"), o.getLong("von"), o.optLong("bis"),
+                if (o.has("f")) o.getDouble("f").toFloat() else null, if (o.has("t")) o.getDouble("t").toFloat() else null)
+        } }
+    }.getOrDefault(emptyList())
+
+    private fun speichereGlastests(ctx: Context, l: List<Glastest>) = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit()
+        .putString("glastests", org.json.JSONArray(l.map { g ->
+            org.json.JSONObject().put("p", g.pflanze).put("von", g.von).put("bis", g.bis).apply {
+                g.feuchte?.let { put("f", it.toDouble()) }; g.temp?.let { put("t", it.toDouble()) }
+            }
+        }).toString()).apply()
+
+    fun laufenderGlastest(ctx: Context) = glastests(ctx).firstOrNull { it.bis == 0L }
+
+    fun starteGlastest(ctx: Context, pflanze: String) {
+        speichereGlastests(ctx, glastests(ctx).filter { it.bis != 0L } + Glastest(pflanze, System.currentTimeMillis()))
+    }
+
+    /** beenden; speichern = Ergebnis behalten (sonst Test verwerfen, Zeitraum bleibt aber aus den Raumwerten ausgeklammert) */
+    fun beendeGlastest(ctx: Context, speichern: Boolean): Glastest? {
+        val t = laufenderGlastest(ctx) ?: return null
+        val letzte = glasWerte(ctx, t).lastOrNull()
+        val fertig = t.copy(bis = System.currentTimeMillis(), feuchte = if (speichern) letzte?.feuchte else null, temp = if (speichern) letzte?.temp else null)
+        speichereGlastests(ctx, glastests(ctx).map { if (it.bis == 0L) fertig else it })
+        return fertig
+    }
+
+    private fun imGlastest(tests: List<Glastest>, zeit: Long) = tests.any { zeit >= it.von && (it.bis == 0L || zeit <= it.bis) }
+
+    /** Govee-Werte während eines Glastests */
+    fun glasWerte(ctx: Context, t: Glastest): List<Messwert> {
+        val bis = if (t.bis == 0L) Long.MAX_VALUE else t.bis
+        return temperaturen(ctx).filter { it.quelle == "govee" && it.zeit in t.von..bis }
+    }
+
+    /** Raumwerte ohne die Zeiten, in denen das Govee im Glas lag */
+    fun raumTemperaturen(ctx: Context): List<Messwert> {
+        val tests = glastests(ctx)
+        val alle = temperaturen(ctx)
+        return if (tests.isEmpty()) alle else alle.filter { it.quelle != "govee" || !imGlastest(tests, it.zeit) }
+    }
+
+    /** eingependelt: mindestens 6 h im Glas und in den letzten 2 h weniger als 1 % Schwankung */
+    data class GlasStand(val letzte: Messwert?, val stunden: Float, val spanne2h: Float?, val eingependelt: Boolean)
+
+    fun glasStand(ctx: Context, t: Glastest): GlasStand {
+        val w = glasWerte(ctx, t)
+        val letzte = w.lastOrNull()
+        val stunden = ((letzte?.zeit ?: System.currentTimeMillis()) - t.von) / 3_600_000f
+        val zuletzt = letzte?.let { l -> w.filter { it.zeit >= l.zeit - 2 * 3_600_000L }.mapNotNull { it.feuchte } } ?: emptyList()
+        val spanne = if (zuletzt.size >= 3) zuletzt.max() - zuletzt.min() else null
+        return GlasStand(letzte, stunden, spanne, stunden >= 6f && spanne != null && spanne < 1f)
+    }
+
+    /** Bewertung der Glas-Feuchte: Text + Stufe (0 gut, 1 knapp, 2 außerhalb) */
+    fun glasBewertung(f: Float): Pair<String, Int> = when {
+        f > 65f -> "zu feucht – weiter trocknen (Schimmelgefahr über 65 %)" to 2
+        f > 62f -> "fast fertig – noch 1–2 Tage trocknen" to 1
+        f >= 55f -> "fertig – bereit zum Fermentieren im Glas" to 0
+        f >= 50f -> "etwas zu trocken – mit 62-%-Feuchtepack nachfeuchten" to 1
+        else -> "zu trocken – Terpene leiden, mit Feuchtepack nachfeuchten" to 2
     }
 
     /** Pflanzen im Raum, die heute in der Phase Trocknung sind */

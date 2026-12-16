@@ -172,7 +172,7 @@ object PcAbgleich {
         val fotos = JSONArray(Growroom.fotos(ctx).map { f ->
             JSONObject().put("name", f.name).put("zeit", f.zeit).put("datei", datei(f.gespeichert, gOrdner))
         })
-        val temps = JSONArray(Growroom.temperaturen(ctx).map { w ->
+        val temps = JSONArray(Growroom.raumTemperaturen(ctx).map { w ->
             JSONArray().put(w.zeit).put(w.temp.toDouble()).put(w.quelle).apply { w.feuchte?.let { put(it.toDouble()) } }
         })
         val j = JSONObject()
